@@ -58,6 +58,9 @@
       <button class="nav-item" id="dnav-customers" onclick="switchView('customers')">
         <i class="ti ti-users"></i> Clientes
       </button>
+      <button class="nav-item" id="dnav-invoicing" onclick="switchView('invoicing')">
+        <i class="ti ti-file-invoice"></i> Facturación
+      </button>
       <button class="nav-item" id="dnav-metrics" onclick="switchView('metrics')">
         <i class="ti ti-chart-bar"></i> Finanzas
       </button>
@@ -629,6 +632,84 @@
 
       <div id="users-list-container" class="items-list-grid"></div>
     </section>
+
+    <!-- VISTA 8: FACTURACIÓN -->
+    <section id="view-invoicing" class="app-view" style="display:none;">
+      <div class="card">
+        <div class="card-header" style="flex-wrap:wrap; gap:8px;">
+          <div class="card-title"><i class="ti ti-file-invoice"></i> Facturación & Consecutivos</div>
+          <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+            <button class="btn btn-secondary btn-sm" onclick="openInvoiceConsecutiveConfig()" title="Configurar prefijo y siguiente número consecutivo">
+              <i class="ti ti-hash"></i> Siguiente: <strong id="inv-next-number-badge">FAC-2026-0001</strong>
+            </button>
+            <button class="btn btn-accent btn-sm" onclick="openNewInvoiceModal('ASOCIACION')" title="Facturar pedidos de una Asociación">
+              <i class="ti ti-building-bank"></i> Facturar Asociación
+            </button>
+            <button class="btn btn-primary btn-sm" onclick="openNewInvoiceModal('CLIENTE')" title="Facturar pedidos de un Cliente">
+              <i class="ti ti-plus"></i> Nueva Factura
+            </button>
+          </div>
+        </div>
+
+        <!-- KPIs de Facturación -->
+        <div class="stats-grid">
+          <div class="stat-card blue">
+            <span class="stat-label">Facturas Emitidas</span>
+            <span class="stat-value" id="inv-stat-count">0</span>
+            <span class="stat-sub" id="inv-stat-sub">0 activas</span>
+          </div>
+          <div class="stat-card mint">
+            <span class="stat-label">Total Facturado</span>
+            <span class="stat-value" id="inv-stat-billed">₡0</span>
+            <span class="stat-sub">En el período</span>
+          </div>
+          <div class="stat-card mint">
+            <span class="stat-label">Cobrado / Pagado</span>
+            <span class="stat-value" id="inv-stat-paid" style="color:#059669;">₡0</span>
+            <span class="stat-sub">Pagos aplicados</span>
+          </div>
+          <div class="stat-card orange">
+            <span class="stat-label">Saldo por Cobrar</span>
+            <span class="stat-value" id="inv-stat-balance" style="color:#dc2626;">₡0</span>
+            <span class="stat-sub">Pendiente en facturas</span>
+          </div>
+        </div>
+
+        <!-- Filtros rápidos de período -->
+        <div class="filter-tabs" style="margin-bottom:10px;">
+          <button class="tab-chip" id="inv-period-today" onclick="filterInvoicesPeriod('today')">Hoy</button>
+          <button class="tab-chip" id="inv-period-week" onclick="filterInvoicesPeriod('week')">7 Días</button>
+          <button class="tab-chip active" id="inv-period-month" onclick="filterInvoicesPeriod('month')">Este Mes</button>
+          <button class="tab-chip" id="inv-period-all" onclick="filterInvoicesPeriod('all')">Histórico Total</button>
+        </div>
+
+        <!-- Barra de filtros avanzados -->
+        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:14px;">
+          <select id="inv-type-filter" class="form-control" style="max-width:190px; min-height:38px; font-size:13px;" onchange="loadInvoices()">
+            <option value="all">Tipo: Todos</option>
+            <option value="CLIENTE">🛍️ Cliente / Venta Directa</option>
+            <option value="ASOCIACION">🏢 Asociación</option>
+          </select>
+          <select id="inv-status-filter" class="form-control" style="max-width:170px; min-height:38px; font-size:13px;" onchange="loadInvoices()">
+            <option value="all">Cobro: Todos</option>
+            <option value="PENDIENTE">🔴 Pendiente</option>
+            <option value="ABONO_PARCIAL">🟡 Abono Parcial</option>
+            <option value="PAGADA">🟢 Pagada</option>
+            <option value="ANULADA">⛔ Anulada</option>
+          </select>
+          <div style="display:flex; align-items:center; gap:5px; background:var(--cream-100); padding:3px 8px; border-radius:var(--radius-sm); border:1px solid var(--cream-300); flex-wrap:wrap;">
+            <span style="font-size:11px; font-weight:700; color:var(--cream-800);">Desde:</span>
+            <input type="date" id="inv-date-from" class="form-control" style="min-height:30px; font-size:12px; width:125px; padding:2px 6px;" onchange="applyInvoicesCustomRange()">
+            <span style="font-size:11px; font-weight:700; color:var(--cream-800);">Hasta:</span>
+            <input type="date" id="inv-date-to" class="form-control" style="min-height:30px; font-size:12px; width:125px; padding:2px 6px;" onchange="applyInvoicesCustomRange()">
+            <button class="btn btn-secondary btn-sm" id="btn-clear-inv-date" onclick="clearInvoicesCustomRange()" style="display:none; min-height:30px; padding:0 8px; font-size:11px;">✕</button>
+          </div>
+          <input type="text" id="inv-search-input" class="form-control" style="flex:1; min-width:180px; min-height:38px; font-size:13px;" placeholder="🔍 Buscar consecutivo, cliente o asociación..." oninput="loadInvoices()">
+        </div>
+
+        <div id="invoices-list-container"></div>
+      </div>
+    </section>
   </main>
 
   <!-- BOTTOM NAVIGATION (MOBILE-FIRST) -->
@@ -647,6 +728,9 @@
     </button>
     <button class="nav-item" id="bnav-customers" onclick="switchView('customers')">
       <i class="ti ti-users"></i> Clientes
+    </button>
+    <button class="nav-item" id="bnav-invoicing" onclick="switchView('invoicing')">
+      <i class="ti ti-file-invoice"></i> Facturas
     </button>
     <button class="nav-item" id="bnav-metrics" onclick="switchView('metrics')">
       <i class="ti ti-chart-bar"></i> Finanzas
@@ -1424,8 +1508,23 @@
               </div>
             </div>
 
+            <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px;">
+              <div class="form-group">
+                <label class="form-label"><i class="ti ti-id"></i> Cédula Negocio</label>
+                <input type="text" id="setting-tax-id" class="form-control" placeholder="Ej: 3-101-123456">
+              </div>
+              <div class="form-group">
+                <label class="form-label"><i class="ti ti-hash"></i> Prefijo Factura</label>
+                <input type="text" id="setting-invoice-prefix" class="form-control" maxlength="10" placeholder="Ej: FAC">
+              </div>
+              <div class="form-group">
+                <label class="form-label"><i class="ti ti-list-numbers"></i> Próx. Consecutivo</label>
+                <input type="number" id="setting-invoice-next" class="form-control" min="1" step="1" placeholder="1">
+              </div>
+            </div>
+
             <div class="form-group">
-              <label class="form-label"><i class="ti ti-message"></i> Pie de Ticket / Estado de Cuenta</label>
+              <label class="form-label"><i class="ti ti-message"></i> Pie de Ticket / Factura / Estado de Cuenta</label>
               <input type="text" id="setting-receipt-footer" class="form-control" placeholder="Ej: ¡Muchas gracias por su preferencia!" oninput="updateSettingsPreview()">
             </div>
 
@@ -1595,9 +1694,209 @@
     </div>
   </div>
 
+  <!-- MODAL: GENERAR NUEVA FACTURA (ASOCIADA A PEDIDOS) -->
+  <div id="modal-new-invoice" class="modal-overlay" style="z-index: 145;">
+    <div class="modal-sheet" style="max-width: 760px; max-height: 92vh; overflow-y:auto;">
+      <div class="modal-header">
+        <div class="modal-title"><i class="ti ti-file-invoice"></i> Generar Nueva Factura</div>
+        <button class="btn-close-modal" onclick="closeModal('modal-new-invoice')">&times;</button>
+      </div>
+
+      <!-- Consecutivo automático -->
+      <div style="background:var(--primary-50); border:1px solid var(--primary-200); border-radius:var(--radius-md); padding:10px 14px; margin-bottom:12px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+        <div>
+          <span style="font-size:11px; color:var(--primary-800); text-transform:uppercase; font-weight:700; display:block;">Consecutivo a Emitir</span>
+          <strong id="inv-modal-consecutive" style="font-size:18px; color:var(--primary-950); letter-spacing:0.5px;">FAC-2026-0001</strong>
+        </div>
+        <div class="filter-tabs" style="margin-bottom:0;">
+          <button type="button" class="tab-chip active" id="inv-mode-CLIENTE" onclick="switchInvoiceRecipientMode('CLIENTE')">
+            <i class="ti ti-shopping-bag"></i> Cliente / Venta Directa
+          </button>
+          <button type="button" class="tab-chip" id="inv-mode-ASOCIACION" onclick="switchInvoiceRecipientMode('ASOCIACION')">
+            <i class="ti ti-building-bank"></i> Asociación
+          </button>
+        </div>
+      </div>
+
+      <form id="form-new-invoice" onsubmit="submitNewInvoice(event)">
+        <input type="hidden" id="inv-recipient-mode" value="CLIENTE">
+
+        <!-- Selector de Cliente o Asociación + filtro fechas de pedidos -->
+        <div style="display:grid; grid-template-columns: 1fr; gap:10px; margin-bottom:12px;">
+          <div id="inv-select-customer-group" class="form-group" style="margin-bottom:0;">
+            <label class="form-label">Seleccionar Cliente *</label>
+            <select id="inv-customer-select" class="form-control" onchange="loadPendingOrdersForInvoiceModal()">
+              <option value="">-- Seleccione un Cliente --</option>
+            </select>
+          </div>
+          <div id="inv-select-association-group" class="form-group" style="display:none; margin-bottom:0;">
+            <label class="form-label">Seleccionar Asociación *</label>
+            <select id="inv-association-select" class="form-control" onchange="loadPendingOrdersForInvoiceModal()">
+              <option value="">-- Seleccione una Asociación --</option>
+            </select>
+          </div>
+
+          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; background:var(--cream-100); padding:8px 10px; border-radius:var(--radius-sm); border:1px solid var(--cream-200);">
+            <span style="font-size:11px; font-weight:700; color:var(--cream-800);">Filtrar pedidos por fecha:</span>
+            <input type="date" id="inv-orders-from" class="form-control" style="min-height:32px; font-size:12px; width:130px; padding:2px 6px;" onchange="loadPendingOrdersForInvoiceModal()">
+            <span style="font-size:11px; color:var(--cream-600);">a</span>
+            <input type="date" id="inv-orders-to" class="form-control" style="min-height:32px; font-size:12px; width:130px; padding:2px 6px;" onchange="loadPendingOrdersForInvoiceModal()">
+            <label style="font-size:11px; display:flex; align-items:center; gap:5px; cursor:pointer; margin-left:auto;">
+              <input type="checkbox" id="inv-include-invoiced" onchange="loadPendingOrdersForInvoiceModal()"> Incluir ya facturados
+            </label>
+          </div>
+        </div>
+
+        <!-- Lista de Pedidos Asociables -->
+        <div style="background:#fff; border:1px solid var(--cream-200); border-radius:var(--radius-md); padding:10px 12px; margin-bottom:12px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+            <span style="font-weight:700; font-size:13px; color:var(--primary-900);"><i class="ti ti-clipboard-check"></i> Pedidos a Facturar</span>
+            <button type="button" class="btn btn-secondary btn-sm" style="min-height:28px; padding:2px 8px; font-size:11px;" onclick="toggleAllInvoiceOrders(true)">Seleccionar Todos</button>
+          </div>
+          <div id="inv-orders-checklist" style="max-height:190px; overflow-y:auto; display:flex; flex-direction:column; gap:6px;">
+            <div style="text-align:center; padding:16px; font-size:12px; color:var(--cream-500);">Selecciona un cliente o asociación para cargar sus pedidos.</div>
+          </div>
+        </div>
+
+        <!-- Datos del Receptor en la Factura -->
+        <div style="background:var(--cream-50); border:1px solid var(--cream-200); border-radius:var(--radius-md); padding:10px 12px; margin-bottom:12px;">
+          <div style="font-weight:700; font-size:12px; color:var(--cream-800); margin-bottom:8px; text-transform:uppercase;"><i class="ti ti-user-check"></i> Datos del Receptor (para PDF, Correo y WhatsApp)</div>
+          <div style="display:grid; grid-template-columns: 1.3fr 0.7fr; gap:8px; margin-bottom:8px;">
+            <div>
+              <label class="form-label" style="font-size:11px; margin-bottom:3px;">Nombre / Razón Social *</label>
+              <input type="text" id="inv-rec-name" class="form-control" style="min-height:36px; font-size:13px;" required>
+            </div>
+            <div>
+              <label class="form-label" style="font-size:11px; margin-bottom:3px;">Cédula / ID (Opcional)</label>
+              <input type="text" id="inv-rec-taxid" class="form-control" style="min-height:36px; font-size:13px;" placeholder="Ej: 3-002-...">
+            </div>
+          </div>
+          <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px;">
+            <div>
+              <label class="form-label" style="font-size:11px; margin-bottom:3px;">Teléfono / WhatsApp</label>
+              <input type="text" id="inv-rec-phone" class="form-control" style="min-height:36px; font-size:13px;" placeholder="+506 8888-0000">
+            </div>
+            <div>
+              <label class="form-label" style="font-size:11px; margin-bottom:3px;">Correo Electrónico</label>
+              <input type="email" id="inv-rec-email" class="form-control" style="min-height:36px; font-size:13px;" placeholder="correo@ejemplo.com">
+            </div>
+          </div>
+          <input type="hidden" id="inv-rec-address" value="">
+        </div>
+
+        <!-- Detalles del Cobro -->
+        <div style="background:var(--cream-100); border:1px solid var(--cream-200); border-radius:var(--radius-md); padding:12px; margin-bottom:12px;">
+          <div style="font-weight:700; font-size:12px; color:var(--primary-900); margin-bottom:8px; text-transform:uppercase;"><i class="ti ti-cash"></i> Detalles del Cobro</div>
+          <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap:8px; margin-bottom:8px;">
+            <div>
+              <label class="form-label" style="font-size:11px; margin-bottom:3px;">Fecha Emisión *</label>
+              <input type="date" id="inv-issue-date" class="form-control" style="min-height:36px; font-size:12px;" required>
+            </div>
+            <div>
+              <label class="form-label" style="font-size:11px; margin-bottom:3px;">Condición de Venta</label>
+              <select id="inv-sale-condition" class="form-control" style="min-height:36px; font-size:12px;" onchange="onInvoiceSaleConditionChange()">
+                <option value="CONTADO">Contado</option>
+                <option value="CREDITO">Crédito</option>
+                <option value="CONTRA_ENTREGA">Contra Entrega</option>
+              </select>
+            </div>
+            <div id="inv-due-date-group">
+              <label class="form-label" style="font-size:11px; margin-bottom:3px;">Fecha Vencimiento</label>
+              <input type="date" id="inv-due-date" class="form-control" style="min-height:36px; font-size:12px;">
+            </div>
+            <div>
+              <label class="form-label" style="font-size:11px; margin-bottom:3px;">Medio de Pago</label>
+              <select id="inv-payment-method" class="form-control" style="min-height:36px; font-size:12px;">
+                <option value="SINPE_TRANSFERENCIA">📱 SINPE / Transf.</option>
+                <option value="EFECTIVO">💵 Efectivo</option>
+                <option value="TARJETA">💳 Tarjeta</option>
+                <option value="PLANILLA_ASOCIACION">🏢 Planilla / Asociación</option>
+              </select>
+            </div>
+          </div>
+
+          <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap:8px; margin-bottom:8px;">
+            <div>
+              <label class="form-label" style="font-size:11px; margin-bottom:3px;">Descuento (₡)</label>
+              <input type="number" id="inv-discount-input" class="form-control" style="min-height:36px; font-size:12px;" min="0" step="any" value="0" oninput="recalculateInvoicePreviewTotals()">
+            </div>
+            <div>
+              <label class="form-label" style="font-size:11px; margin-bottom:3px;">IVA / Impuesto (%)</label>
+              <input type="number" id="inv-tax-pct-input" class="form-control" style="min-height:36px; font-size:12px;" min="0" max="100" step="0.1" value="0" oninput="recalculateInvoicePreviewTotals()">
+            </div>
+            <div>
+              <label class="form-label" style="font-size:11px; margin-bottom:3px;">Abonado / Pagado (₡)</label>
+              <input type="number" id="inv-paid-input" class="form-control" style="min-height:36px; font-size:12px;" min="0" step="any" value="0" oninput="recalculateInvoicePreviewTotals()">
+            </div>
+            <div id="inv-assoc-comm-group" style="display:none;">
+              <label class="form-label" style="font-size:11px; margin-bottom:3px;">Retribución Asoc. (%)</label>
+              <input type="number" id="inv-comm-pct-input" class="form-control" style="min-height:36px; font-size:12px;" min="0" max="100" step="0.1" value="10" oninput="recalculateInvoicePreviewTotals()">
+            </div>
+          </div>
+
+          <div id="inv-deduct-comm-wrapper" style="display:none; margin-bottom:8px;">
+            <label style="font-size:12px; display:flex; align-items:center; gap:6px; cursor:pointer; color:#1e40af; font-weight:600;">
+              <input type="checkbox" id="inv-deduct-comm-checkbox" checked onchange="recalculateInvoicePreviewTotals()">
+              Deducir automáticamente el % de retribución de la Asociación del total a cobrar
+            </label>
+          </div>
+
+          <div class="form-group" style="margin-bottom:8px;">
+            <label class="form-label" style="font-size:11px; margin-bottom:3px;">Detalles / Instrucciones de Cobro (SINPE, cuenta IBAN, referencia...)</label>
+            <input type="text" id="inv-notes-input" class="form-control" style="min-height:36px; font-size:12px;" placeholder="Ej: SINPE Móvil al 8888-1234 • Indicar número de factura en el detalle">
+          </div>
+
+          <!-- Totales en vivo -->
+          <div id="inv-live-totals" style="background:#fff; border:1px solid var(--primary-200); border-radius:var(--radius-sm); padding:10px 12px; font-size:12px;">
+            <!-- Se llena dinámicamente -->
+          </div>
+        </div>
+
+        <div style="display:flex; gap:10px;">
+          <button type="button" class="btn btn-secondary btn-block" onclick="closeModal('modal-new-invoice')">
+            <i class="ti ti-x"></i> Cancelar
+          </button>
+          <button type="submit" id="btn-submit-invoice" class="btn btn-primary btn-block">
+            <i class="ti ti-file-check"></i> Emitir Factura
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: VISTA PREVIA DE FACTURA (PDF / IMPRIMIR / CORREO / WHATSAPP) -->
+  <div id="modal-invoice-preview" class="modal-overlay" style="z-index: 160;">
+    <div class="modal-sheet" style="max-width: 780px; max-height: 92vh; display:flex; flex-direction:column;">
+      <div class="modal-header">
+        <div class="modal-title" id="modal-invoice-preview-title"><i class="ti ti-file-invoice"></i> Factura</div>
+        <button class="btn-close-modal" onclick="closeModal('modal-invoice-preview')">&times;</button>
+      </div>
+      <div style="overflow-y:auto; flex:1; padding:4px 2px; background:#e2e8f0; border-radius:var(--radius-md);">
+        <div id="invoice-document-content" style="background:#ffffff; color:#0f172a; padding:24px; margin:8px auto; max-width:700px; border-radius:8px; box-shadow:0 4px 16px rgba(15,23,42,0.12); font-family:'Outfit', sans-serif;">
+          <!-- Se genera dinámicamente -->
+        </div>
+      </div>
+      <div id="invoice-recipient-strip" style="font-size:12px; color:var(--cream-700); background:var(--cream-100); border:1px solid var(--cream-200); border-radius:var(--radius-sm); padding:8px 12px; margin-top:10px; display:flex; flex-wrap:wrap; gap:12px; align-items:center;"></div>
+      <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap:8px; margin-top:10px;">
+        <button class="btn btn-primary" id="btn-download-invoice-pdf" onclick="downloadInvoicePDF()">
+          <i class="ti ti-file-type-pdf"></i> Descargar PDF
+        </button>
+        <button class="btn btn-secondary" onclick="printInvoiceDocument()">
+          <i class="ti ti-printer"></i> Imprimir
+        </button>
+        <button class="btn btn-secondary" id="btn-share-invoice-email" onclick="shareInvoiceEmail()">
+          <i class="ti ti-mail"></i> Enviar Correo
+        </button>
+        <button class="btn btn-accent" id="btn-share-invoice-whatsapp" onclick="shareInvoiceWhatsApp()" style="background:#dcfce7; color:#166534; border-color:#86efac;">
+          <i class="ti ti-brand-whatsapp"></i> WhatsApp
+        </button>
+      </div>
+    </div>
+  </div>
+
   <!-- SCRIPTS -->
-  <script src="js/api.js?v=13"></script>
-  <script src="js/ui.js?v=13"></script>
-  <script src="js/app.js?v=13"></script>
+  <script src="js/api.js?v=14"></script>
+  <script src="js/ui.js?v=14"></script>
+  <script src="js/app.js?v=14"></script>
 </body>
 </html>

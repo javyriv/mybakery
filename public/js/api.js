@@ -101,6 +101,21 @@ const API = {
   }),
   deleteOrder: (id) => API.request(`/orders/${id}`, { method: 'DELETE' }),
 
+  // Facturación
+  getNextInvoiceNumber: () => API.request('/invoices/next-number'),
+  getPendingOrdersForInvoice: (params = {}) => {
+    const qs = new URLSearchParams(params).toString();
+    return API.request(`/invoices/pending-orders${qs ? '?' + qs : ''}`);
+  },
+  getInvoices: (params = {}) => {
+    const qs = new URLSearchParams(params).toString();
+    return API.request(`/invoices${qs ? '?' + qs : ''}`);
+  },
+  getInvoice: (id) => API.request(`/invoices/${id}`),
+  createInvoice: (data) => API.request('/invoices', { method: 'POST', body: JSON.stringify(data) }),
+  updateInvoiceStatus: (id, data) => API.request(`/invoices/${id}/status`, { method: 'PATCH', body: JSON.stringify(data) }),
+  deleteInvoice: (id) => API.request(`/invoices/${id}`, { method: 'DELETE' }),
+
   // Pagos y Abonos
   addPayment: (data) => API.request('/payments', { method: 'POST', body: JSON.stringify(data) }),
 

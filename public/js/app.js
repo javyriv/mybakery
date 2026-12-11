@@ -113,6 +113,11 @@ function switchView(viewName, filterParam = null) {
       }
     });
   }
+  if (viewName === 'invoicing') {
+    Promise.all([refreshCustomersState(), refreshAssociationsState()]).then(() => {
+      loadInvoices();
+    });
+  }
   if (viewName === 'metrics') loadMetrics(AppState.metricsPeriod);
   if (viewName === 'users') loadUsers();
 
@@ -818,10 +823,14 @@ function renderOrderCardHtml(order, isDashboard = false) {
       </div>
       ${itemsHtml}
       ${order.notes ? `<div style="font-size:12px; color:var(--cream-700); font-style:italic;">📝 ${order.notes}</div>` : ''}
-      <div class="item-card-actions">
+      <div class="item-card-actions" style="flex-wrap:wrap;">
         <button class="btn btn-secondary btn-sm btn-icon" title="Ver Recibo" onclick="openTicketModal('${order.id}')">
           <i class="ti ti-receipt"></i>
         </button>
+        ${order.status !== 'CANCELADO' ? `
+          <button class="btn btn-secondary btn-sm" title="Generar Factura de este pedido" onclick="openInvoiceFromOrder('${order.id}')">
+            <i class="ti ti-file-invoice"></i> Facturar
+          </button>` : ''}
         <button class="btn btn-secondary btn-sm btn-icon" title="Editar Pedido" onclick="openEditOrderModal('${order.id}')">
           <i class="ti ti-edit"></i>
         </button>
@@ -5287,6 +5296,9 @@ function openSettingsModal() {
   const addrInput = document.getElementById('setting-address');
   const currInput = document.getElementById('setting-currency');
   const assocInput = document.getElementById('setting-assoc-commission');
+  const taxIdInput = document.getElementById('setting-tax-id');
+  const invPrefixInput = document.getElementById('setting-invoice-prefix');
+  const invNextInput = document.getElementById('setting-invoice-next');
   const footerInput = document.getElementById('setting-receipt-footer');
   const emailServiceInput = document.getElementById('setting-emailjs-service');
   const emailTemplateInput = document.getElementById('setting-emailjs-template');
@@ -5299,6 +5311,9 @@ function openSettingsModal() {
   if (addrInput) addrInput.value = s.address || '';
   if (currInput) currInput.value = s.currency_symbol || '₡';
   if (assocInput) assocInput.value = getDefaultAssociationPct();
+  if (taxIdInput) taxIdInput.value = s.tax_id || '';
+  if (invPrefixInput) invPrefixInput.value = s.invoice_prefix || 'FAC';
+  if (invNextInput) invNextInput.value = s.invoice_next_consecutive || '1';
   if (footerInput) footerInput.value = s.receipt_footer || '¡Gracias por endulzar tu día con nosotros! ✨';
   if (emailServiceInput) emailServiceInput.value = s.emailjs_service_id || '';
   if (emailTemplateInput) emailTemplateInput.value = s.emailjs_template_id || '';
@@ -5363,6 +5378,9 @@ async function submitSettings(e) {
     address: document.getElementById('setting-address').value.trim(),
     currency_symbol: document.getElementById('setting-currency').value.trim() || '₡',
     association_commission_pct: assocPct,
+    tax_id: document.getElementById('setting-tax-id')?.value.trim() || '',
+    invoice_prefix: (document.getElementById('setting-invoice-prefix')?.value.trim() || 'FAC').toUpperCase(),
+    invoice_next_consecutive: String(Math.max(1, parseInt(document.getElementById('setting-invoice-next')?.value, 10) || 1)),
     receipt_footer: document.getElementById('setting-receipt-footer').value.trim(),
     emailjs_service_id: document.getElementById('setting-emailjs-service')?.value.trim() || '',
     emailjs_template_id: document.getElementById('setting-emailjs-template')?.value.trim() || '',
@@ -5378,6 +5396,8 @@ async function submitSettings(e) {
     if (AppState.currentView === 'customers') {
       renderCustomersList();
       if (activeCustomersSubTab === 'status') loadCustomerStatusReport();
+    } else if (AppState.currentView === 'invoicing') {
+      loadInvoices();
     }
     UI.showToast('¡Configuración guardada exitosamente!', 'success');
   } catch (err) {
@@ -5391,3 +5411,1037 @@ async function submitSettings(e) {
   }
 }
 
+
+// ==================== MÓDULO DE FACTURACIÓN & CONSECUTIVO ====================
+let activeInvoicesPeriod = 'month';
+let currentInvoicesList = [];
+let activeInvoicePreview = null;
+let pendingInvoiceOrders = [];
+let pendingInvoiceRecipient = null;
+
+function getInvoiceStatusBadge(status) {
+  if (status === 'PAGADA') return '<span class="badge badge-success">🟢 Pagada</span>';
+  if (status === 'ABONO_PARCIAL') return '<span class="badge badge-warning">🟡 Abono Parcial</span>';
+  if (status === 'ANULADA') return '<span class="badge badge-neutral" style="text-decoration:line-through;">⛔ Anulada</span>';
+  return '<span class="badge badge-danger">🔴 Pendiente</span>';
+}
+
+function getPaymentMethodLabel(method) {
+  const map = {
+    SINPE_TRANSFERENCIA: 'SINPE Móvil / Transferencia',
+    EFECTIVO: 'Efectivo',
+    TARJETA: 'Tarjeta',
+    PLANILLA_ASOCIACION: 'Planilla / Asociación',
+    OTRO: 'Otro'
+  };
+  return map[method] || method || 'SINPE Móvil / Transferencia';
+}
+
+function getSaleConditionLabel(cond) {
+  const map = {
+    CONTADO: 'Contado',
+    CREDITO: 'Crédito',
+    CONTRA_ENTREGA: 'Contra Entrega'
+  };
+  return map[cond] || cond || 'Contado';
+}
+
+async function loadInvoices() {
+  const container = document.getElementById('invoices-list-container');
+  if (!container) return;
+
+  const typeFilter = document.getElementById('inv-type-filter')?.value || 'all';
+  const statusFilter = document.getElementById('inv-status-filter')?.value || 'all';
+  const fromEl = document.getElementById('inv-date-from');
+  const toEl = document.getElementById('inv-date-to');
+  const search = document.getElementById('inv-search-input')?.value?.trim() || '';
+
+  const params = {};
+  if (typeFilter !== 'all') params.recipient_type = typeFilter;
+  if (statusFilter !== 'all') params.payment_status = statusFilter;
+  if (search) params.search = search;
+
+  const from = fromEl ? fromEl.value : '';
+  const to = toEl ? toEl.value : '';
+  if (from && to) {
+    params.start_date = from;
+    params.end_date = to;
+  } else if (from) {
+    params.start_date = from;
+  } else if (to) {
+    params.end_date = to;
+  } else if (activeInvoicesPeriod && activeInvoicesPeriod !== 'all') {
+    params.period = activeInvoicesPeriod;
+  }
+
+  try {
+    const data = await API.getInvoices(params);
+    const summary = data.summary || {};
+    currentInvoicesList = data.invoices || [];
+
+    const badgeEl = document.getElementById('inv-next-number-badge');
+    if (badgeEl && summary.next_invoice_number) badgeEl.textContent = summary.next_invoice_number;
+
+    const statCount = document.getElementById('inv-stat-count');
+    const statSub = document.getElementById('inv-stat-sub');
+    const statBilled = document.getElementById('inv-stat-billed');
+    const statPaid = document.getElementById('inv-stat-paid');
+    const statBal = document.getElementById('inv-stat-balance');
+
+    if (statCount) statCount.textContent = summary.total_invoices || 0;
+    if (statSub) statSub.textContent = `${summary.active_invoices || 0} activas (${summary.paid_invoices || 0} pagadas)`;
+    if (statBilled) statBilled.textContent = UI.formatCurrency(summary.total_billed || 0);
+    if (statPaid) statPaid.textContent = UI.formatCurrency(summary.total_paid || 0);
+    if (statBal) statBal.textContent = UI.formatCurrency(summary.total_balance_due || 0);
+
+    renderInvoicesList();
+  } catch (err) {
+    UI.showToast('Error cargando facturas: ' + err.message, 'error');
+    container.innerHTML = '<div style="text-align:center; padding:24px; color:var(--danger);">Error al cargar las facturas.</div>';
+  }
+}
+
+function filterInvoicesPeriod(period) {
+  activeInvoicesPeriod = period;
+  const fromEl = document.getElementById('inv-date-from');
+  const toEl = document.getElementById('inv-date-to');
+  const clearBtn = document.getElementById('btn-clear-inv-date');
+  if (fromEl) fromEl.value = '';
+  if (toEl) toEl.value = '';
+  if (clearBtn) clearBtn.style.display = 'none';
+
+  ['today', 'week', 'month', 'all'].forEach(p => {
+    const btn = document.getElementById(`inv-period-${p}`);
+    if (btn) btn.classList.toggle('active', p === period);
+  });
+  loadInvoices();
+}
+
+function applyInvoicesCustomRange() {
+  const from = document.getElementById('inv-date-from')?.value || '';
+  const to = document.getElementById('inv-date-to')?.value || '';
+  if (!from && !to) {
+    clearInvoicesCustomRange();
+    return;
+  }
+  activeInvoicesPeriod = 'custom';
+  ['today', 'week', 'month', 'all'].forEach(p => {
+    const btn = document.getElementById(`inv-period-${p}`);
+    if (btn) btn.classList.remove('active');
+  });
+  const clearBtn = document.getElementById('btn-clear-inv-date');
+  if (clearBtn) clearBtn.style.display = 'inline-block';
+  loadInvoices();
+}
+
+function clearInvoicesCustomRange() {
+  filterInvoicesPeriod('month');
+}
+
+function renderInvoicesList() {
+  const container = document.getElementById('invoices-list-container');
+  if (!container) return;
+
+  if (!currentInvoicesList || currentInvoicesList.length === 0) {
+    container.innerHTML = `
+      <div style="text-align:center; padding:32px 16px; color:var(--cream-500); background:var(--cream-50); border-radius:var(--radius-md); border:1px dashed var(--cream-300);">
+        <i class="ti ti-file-invoice" style="font-size:32px; display:block; margin-bottom:8px; color:var(--cream-400);"></i>
+        <div style="font-weight:700; color:var(--cream-700); margin-bottom:4px;">No hay facturas emitidas en este período</div>
+        <div style="font-size:12px; margin-bottom:12px;">Genera tu primera factura asociada a pedidos de un cliente de venta directa o de una asociación.</div>
+        <div style="display:flex; gap:8px; justify-content:center; flex-wrap:wrap;">
+          <button class="btn btn-primary btn-sm" onclick="openNewInvoiceModal('CLIENTE')"><i class="ti ti-plus"></i> Nueva Factura Cliente</button>
+          <button class="btn btn-accent btn-sm" onclick="openNewInvoiceModal('ASOCIACION')"><i class="ti ti-building-bank"></i> Facturar Asociación</button>
+        </div>
+      </div>
+    `;
+    return;
+  }
+
+  container.innerHTML = currentInvoicesList.map(inv => {
+    const isAssoc = inv.recipient_type === 'ASOCIACION';
+    const isAnnulled = inv.payment_status === 'ANULADA';
+    const ordersCount = (inv.order_ids || []).length;
+    const typeBadge = isAssoc
+      ? `<span class="badge badge-info" style="font-size:10px;"><i class="ti ti-building-bank"></i> Asociación${inv.commission_pct ? ` (${inv.commission_pct}%)` : ''}</span>`
+      : `<span class="badge badge-neutral" style="font-size:10px;"><i class="ti ti-shopping-bag"></i> Venta Directa</span>`;
+
+    return `
+      <div class="item-card" style="${isAnnulled ? 'opacity:0.65;' : ''}">
+        <div class="item-card-top">
+          <div>
+            <div class="item-card-title" style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+              <span style="color:var(--primary-800); font-weight:800;">#${inv.invoice_number}</span>
+              <span>${inv.recipient_name}</span>
+              ${typeBadge}
+            </div>
+            <div class="item-card-meta" style="margin-top:3px;">
+              📅 Emitida: ${UI.formatDate(inv.issue_date)}
+              ${inv.due_date ? ` • Vence: ${UI.formatDate(inv.due_date)}` : ''}
+              • ${getSaleConditionLabel(inv.sale_condition)} • ${getPaymentMethodLabel(inv.payment_method)}
+              ${ordersCount > 0 ? ` • ${ordersCount} pedido(s)` : ''}
+            </div>
+          </div>
+          ${getInvoiceStatusBadge(inv.payment_status)}
+        </div>
+
+        <div class="item-card-details">
+          <div class="detail-pill">Subtotal: <strong>${UI.formatCurrency(inv.subtotal)}</strong></div>
+          ${isAssoc && (inv.commission_amount || 0) > 0 ? `<div class="detail-pill" style="background:#eff6ff; border-color:#bfdbfe;">Retrib. (${inv.commission_pct}%): <strong style="color:#1d4ed8;">${inv.deduct_commission ? '-' : ''}${UI.formatCurrency(inv.commission_amount)}</strong></div>` : ''}
+          <div class="detail-pill">Total Factura: <strong style="font-size:14px;">${UI.formatCurrency(inv.total_amount)}</strong></div>
+          <div class="detail-pill">Pagado: <strong style="color:#059669;">${UI.formatCurrency(inv.total_paid)}</strong></div>
+          <div class="detail-pill">Saldo: <strong style="color:${!isAnnulled && (inv.balance_due || 0) > 0.01 ? '#dc2626' : '#059669'};">${UI.formatCurrency(inv.balance_due)}</strong></div>
+        </div>
+
+        <div class="item-card-actions" style="flex-wrap:wrap;">
+          <button class="btn btn-primary btn-sm" onclick="openInvoicePreviewModal('${inv.id}')" title="Ver Factura, descargar PDF o enviar por Correo / WhatsApp">
+            <i class="ti ti-file-type-pdf"></i> Ver / PDF / Enviar
+          </button>
+          ${!isAnnulled && inv.payment_status !== 'PAGADA' ? `
+            <button class="btn btn-accent btn-sm" onclick="markInvoicePaid('${inv.id}', '${inv.invoice_number}')">
+              <i class="ti ti-circle-check"></i> Marcar Pagada
+            </button>` : ''}
+          ${!isAnnulled ? `
+            <button class="btn btn-secondary btn-sm" onclick="annulInvoice('${inv.id}', '${inv.invoice_number}')" title="Anular factura y liberar pedidos asociados">
+              <i class="ti ti-ban"></i> Anular
+            </button>` : ''}
+          <button class="btn btn-danger btn-sm btn-icon" title="Eliminar Factura" onclick="confirmDeleteInvoice('${inv.id}', '${inv.invoice_number}')">
+            <i class="ti ti-trash"></i>
+          </button>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+async function openInvoiceConsecutiveConfig() {
+  try {
+    const meta = await API.getNextInvoiceNumber();
+    const newPrefix = prompt(`Prefijo de numeración para facturas (actual: ${meta.prefix}):`, meta.prefix);
+    if (newPrefix === null) return;
+    const cleanPrefix = (newPrefix.trim() || 'FAC').toUpperCase();
+
+    const newNext = prompt(`Siguiente número consecutivo (actual: ${meta.next_consecutive}, vista previa: ${cleanPrefix}-${new Date().getFullYear()}-${String(meta.next_consecutive).padStart(4, '0')}):`, String(meta.next_consecutive));
+    if (newNext === null) return;
+    const num = parseInt(newNext, 10);
+    if (isNaN(num) || num < 1) {
+      UI.showToast('Ingresa un número consecutivo válido (mayor o igual a 1).', 'warning');
+      return;
+    }
+
+    const updatedSettings = {
+      ...(AppState.settings || {}),
+      invoice_prefix: cleanPrefix,
+      invoice_next_consecutive: String(num)
+    };
+    await API.saveSettings(updatedSettings);
+    AppState.settings = updatedSettings;
+    UI.showToast(`Consecutivo actualizado: próximo ${cleanPrefix}-${new Date().getFullYear()}-${String(num).padStart(4, '0')}`, 'success');
+    loadInvoices();
+  } catch (err) {
+    UI.showToast('Error actualizando consecutivo: ' + err.message, 'error');
+  }
+}
+
+async function openNewInvoiceModal(mode = 'CLIENTE', preselectOpts = {}) {
+  await Promise.all([refreshCustomersState(), refreshAssociationsState()]);
+
+  const form = document.getElementById('form-new-invoice');
+  if (form) form.reset();
+
+  // Cargar próximo consecutivo
+  try {
+    const meta = await API.getNextInvoiceNumber();
+    const consEl = document.getElementById('inv-modal-consecutive');
+    if (consEl) consEl.textContent = meta.preview_number;
+  } catch (e) {}
+
+  // Poblar selectores
+  const custSel = document.getElementById('inv-customer-select');
+  if (custSel) {
+    const sortedC = [...(AppState.customers || [])].sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+    custSel.innerHTML = '<option value="">-- Seleccione un Cliente --</option>' +
+      sortedC.map(c => `<option value="${c.id}">${c.name}${c.client_type === 'ASOCIACION' ? ` [${c.association_name || 'Asociación'}]` : ''}</option>`).join('');
+  }
+  const assocSel = document.getElementById('inv-association-select');
+  if (assocSel) {
+    const sortedA = [...(AppState.associations || [])].sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+    assocSel.innerHTML = '<option value="">-- Seleccione una Asociación --</option>' +
+      sortedA.map(a => `<option value="${a.id}">${a.name} (${a.commission_pct}%)</option>`).join('');
+  }
+
+  const today = new Date().toISOString().split('T')[0];
+  document.getElementById('inv-issue-date').value = today;
+  document.getElementById('inv-due-date').value = '';
+  document.getElementById('inv-discount-input').value = 0;
+  document.getElementById('inv-tax-pct-input').value = 0;
+  document.getElementById('inv-paid-input').value = 0;
+  document.getElementById('inv-orders-from').value = '';
+  document.getElementById('inv-orders-to').value = '';
+  document.getElementById('inv-include-invoiced').checked = Boolean(preselectOpts.includeInvoiced);
+
+  const s = AppState.settings || {};
+  document.getElementById('inv-notes-input').value = s.phone
+    ? `SINPE Móvil al ${s.phone} • Indicar consecutivo de factura en el detalle`
+    : '';
+
+  pendingInvoiceOrders = [];
+  pendingInvoiceRecipient = null;
+  switchInvoiceRecipientMode(mode, true);
+
+  if (mode === 'CLIENTE' && preselectOpts.customerId && custSel) {
+    custSel.value = String(preselectOpts.customerId);
+    await loadPendingOrdersForInvoiceModal(preselectOpts.precheckOrderId || null);
+  } else if (mode === 'ASOCIACION' && preselectOpts.associationId && assocSel) {
+    assocSel.value = String(preselectOpts.associationId);
+    await loadPendingOrdersForInvoiceModal(null);
+  } else {
+    document.getElementById('inv-orders-checklist').innerHTML = '<div style="text-align:center; padding:16px; font-size:12px; color:var(--cream-500);">Selecciona un cliente o asociación para cargar sus pedidos.</div>';
+    recalculateInvoicePreviewTotals();
+  }
+
+  UI.openModal('modal-new-invoice');
+}
+
+async function openInvoiceFromOrder(orderId) {
+  try {
+    let order = (AppState.orders || []).find(o => String(o.id) === String(orderId));
+    if (!order) order = await API.getOrder(orderId);
+    if (!order) return;
+    await openNewInvoiceModal('CLIENTE', {
+      customerId: order.customer_id,
+      precheckOrderId: order.id,
+      includeInvoiced: true
+    });
+  } catch (err) {
+    UI.showToast('Error preparando factura del pedido: ' + err.message, 'error');
+  }
+}
+
+function switchInvoiceRecipientMode(mode, skipReload = false) {
+  const isAssoc = mode === 'ASOCIACION';
+  document.getElementById('inv-recipient-mode').value = mode;
+  document.getElementById('inv-mode-CLIENTE')?.classList.toggle('active', !isAssoc);
+  document.getElementById('inv-mode-ASOCIACION')?.classList.toggle('active', isAssoc);
+
+  document.getElementById('inv-select-customer-group').style.display = isAssoc ? 'none' : 'block';
+  document.getElementById('inv-select-association-group').style.display = isAssoc ? 'block' : 'none';
+  document.getElementById('inv-assoc-comm-group').style.display = isAssoc ? 'block' : 'none';
+  document.getElementById('inv-deduct-comm-wrapper').style.display = isAssoc ? 'block' : 'none';
+
+  const condEl = document.getElementById('inv-sale-condition');
+  const methodEl = document.getElementById('inv-payment-method');
+  if (condEl) condEl.value = isAssoc ? 'CREDITO' : 'CONTADO';
+  if (methodEl) methodEl.value = isAssoc ? 'PLANILLA_ASOCIACION' : 'SINPE_TRANSFERENCIA';
+  onInvoiceSaleConditionChange();
+
+  if (!skipReload) {
+    document.getElementById('inv-rec-name').value = '';
+    document.getElementById('inv-rec-phone').value = '';
+    document.getElementById('inv-rec-email').value = '';
+    document.getElementById('inv-rec-address').value = '';
+    pendingInvoiceOrders = [];
+    loadPendingOrdersForInvoiceModal();
+  }
+}
+
+function onInvoiceSaleConditionChange() {
+  const cond = document.getElementById('inv-sale-condition')?.value || 'CONTADO';
+  const dueEl = document.getElementById('inv-due-date');
+  if (cond === 'CREDITO' && dueEl && !dueEl.value) {
+    const d = new Date();
+    d.setDate(d.getDate() + 15);
+    dueEl.value = d.toISOString().split('T')[0];
+  } else if (cond !== 'CREDITO' && dueEl) {
+    dueEl.value = '';
+  }
+}
+
+async function loadPendingOrdersForInvoiceModal(precheckOrderId = null) {
+  const mode = document.getElementById('inv-recipient-mode')?.value || 'CLIENTE';
+  const customerId = document.getElementById('inv-customer-select')?.value || '';
+  const associationId = document.getElementById('inv-association-select')?.value || '';
+  const startDate = document.getElementById('inv-orders-from')?.value || '';
+  const endDate = document.getElementById('inv-orders-to')?.value || '';
+  const includeInvoiced = document.getElementById('inv-include-invoiced')?.checked ? 'true' : 'false';
+  const checklistEl = document.getElementById('inv-orders-checklist');
+
+  if ((mode === 'CLIENTE' && !customerId) || (mode === 'ASOCIACION' && !associationId)) {
+    pendingInvoiceOrders = [];
+    pendingInvoiceRecipient = null;
+    if (checklistEl) checklistEl.innerHTML = '<div style="text-align:center; padding:16px; font-size:12px; color:var(--cream-500);">Selecciona un cliente o asociación para cargar sus pedidos.</div>';
+    recalculateInvoicePreviewTotals();
+    return;
+  }
+
+  const params = { recipient_type: mode, include_invoiced: includeInvoiced };
+  if (mode === 'CLIENTE') params.customer_id = customerId;
+  else params.association_id = associationId;
+  if (startDate) params.start_date = startDate;
+  if (endDate) params.end_date = endDate;
+
+  try {
+    const res = await API.getPendingOrdersForInvoice(params);
+    pendingInvoiceRecipient = res.recipient || null;
+    pendingInvoiceOrders = res.orders || [];
+
+    if (pendingInvoiceRecipient) {
+      document.getElementById('inv-rec-name').value = pendingInvoiceRecipient.name || '';
+      document.getElementById('inv-rec-phone').value = pendingInvoiceRecipient.phone || '';
+      document.getElementById('inv-rec-email').value = pendingInvoiceRecipient.email || '';
+      document.getElementById('inv-rec-address').value = pendingInvoiceRecipient.address || '';
+      if (mode === 'ASOCIACION') {
+        document.getElementById('inv-comm-pct-input').value = pendingInvoiceRecipient.commission_pct ?? getDefaultAssociationPct();
+      }
+    }
+
+    if (pendingInvoiceOrders.length === 0) {
+      checklistEl.innerHTML = '<div style="text-align:center; padding:16px; font-size:12px; color:var(--cream-500);">No hay pedidos pendientes de facturar con estos filtros. (Marca "Incluir ya facturados" si deseas volver a facturar alguno).</div>';
+    } else {
+      checklistEl.innerHTML = pendingInvoiceOrders.map(o => {
+        const checked = precheckOrderId
+          ? String(o.id) === String(precheckOrderId)
+          : !o.already_invoiced;
+        const itemsText = (o.items || []).map(it => `${it.quantity}x ${it.product_name}`).join(', ') || 'Pedido';
+        return `
+          <label style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; padding:8px 10px; border:1px solid ${o.already_invoiced ? '#fde68a' : 'var(--cream-200)'}; background:${o.already_invoiced ? '#fffbeb' : '#fff'}; border-radius:var(--radius-sm); cursor:pointer; font-size:12px;">
+            <div style="display:flex; gap:8px; align-items:flex-start;">
+              <input type="checkbox" class="inv-order-checkbox" value="${o.id}" ${checked ? 'checked' : ''} onchange="onInvoiceOrderSelectionChange()" style="margin-top:3px; width:16px; height:16px; accent-color:var(--primary-600);">
+              <div>
+                <div style="font-weight:700; color:var(--cream-900);">
+                  📅 ${UI.formatDate(o.delivery_date)} • #${o.order_number}
+                  ${mode === 'ASOCIACION' ? ` • <span style="color:var(--primary-800);">${o.customer_name}</span>` : ''}
+                  ${o.already_invoiced ? `<span class="badge badge-warning" style="font-size:9px; margin-left:4px;">Facturado #${o.invoice_number}</span>` : ''}
+                </div>
+                <div style="font-size:11px; color:var(--cream-600);">${itemsText}</div>
+              </div>
+            </div>
+            <div style="text-align:right; white-space:nowrap;">
+              <div style="font-weight:800; color:var(--primary-950);">${UI.formatCurrency(o.total_amount)}</div>
+              <div style="font-size:10px; color:#059669;">Abono: ${UI.formatCurrency(o.total_paid)}</div>
+            </div>
+          </label>
+        `;
+      }).join('');
+    }
+
+    onInvoiceOrderSelectionChange();
+  } catch (err) {
+    UI.showToast('Error cargando pedidos: ' + err.message, 'error');
+  }
+}
+
+function toggleAllInvoiceOrders(checked) {
+  document.querySelectorAll('.inv-order-checkbox').forEach(chk => { chk.checked = checked; });
+  onInvoiceOrderSelectionChange();
+}
+
+function getSelectedInvoiceOrders() {
+  const checkedIds = new Set(Array.from(document.querySelectorAll('.inv-order-checkbox:checked')).map(c => String(c.value)));
+  return (pendingInvoiceOrders || []).filter(o => checkedIds.has(String(o.id)));
+}
+
+function onInvoiceOrderSelectionChange() {
+  const selected = getSelectedInvoiceOrders();
+  const totalPaidFromOrders = Math.round(selected.reduce((s, o) => s + (parseFloat(o.total_paid) || 0), 0) * 100) / 100;
+  const paidEl = document.getElementById('inv-paid-input');
+  if (paidEl) paidEl.value = totalPaidFromOrders;
+  recalculateInvoicePreviewTotals();
+}
+
+function recalculateInvoicePreviewTotals() {
+  const box = document.getElementById('inv-live-totals');
+  if (!box) return;
+
+  const mode = document.getElementById('inv-recipient-mode')?.value || 'CLIENTE';
+  const isAssoc = mode === 'ASOCIACION';
+  const selected = getSelectedInvoiceOrders();
+
+  const subtotal = Math.round(selected.reduce((s, o) => s + (parseFloat(o.total_amount) || 0), 0) * 100) / 100;
+  const discount = Math.max(0, parseFloat(document.getElementById('inv-discount-input')?.value) || 0);
+  const commPct = isAssoc ? Math.max(0, parseFloat(document.getElementById('inv-comm-pct-input')?.value) || 0) : 0;
+  const commAmt = isAssoc ? Math.round(subtotal * (commPct / 100) * 100) / 100 : 0;
+  const deductComm = isAssoc && Boolean(document.getElementById('inv-deduct-comm-checkbox')?.checked);
+
+  const taxableBase = Math.max(0, subtotal - discount - (deductComm ? commAmt : 0));
+  const taxPct = Math.max(0, parseFloat(document.getElementById('inv-tax-pct-input')?.value) || 0);
+  const taxAmt = Math.round(taxableBase * (taxPct / 100) * 100) / 100;
+  const total = Math.round((taxableBase + taxAmt) * 100) / 100;
+  const paid = Math.max(0, parseFloat(document.getElementById('inv-paid-input')?.value) || 0);
+  const balance = Math.max(0, Math.round((total - paid) * 100) / 100);
+
+  box.innerHTML = `
+    <div style="display:flex; justify-content:space-between; padding:2px 0;">
+      <span>Pedidos seleccionados (${selected.length}) — Subtotal:</span>
+      <strong>${UI.formatCurrency(subtotal)}</strong>
+    </div>
+    ${discount > 0 ? `<div style="display:flex; justify-content:space-between; padding:2px 0; color:#b45309;"><span>(-) Descuento:</span><strong>-${UI.formatCurrency(discount)}</strong></div>` : ''}
+    ${isAssoc && commAmt > 0 ? `<div style="display:flex; justify-content:space-between; padding:2px 0; color:#1d4ed8;"><span>${deductComm ? '(-)' : 'ℹ'} Retribución Asociación (${commPct}%):</span><strong>${deductComm ? '-' : ''}${UI.formatCurrency(commAmt)}</strong></div>` : ''}
+    ${taxPct > 0 ? `<div style="display:flex; justify-content:space-between; padding:2px 0;"><span>(+) IVA (${taxPct}%):</span><strong>${UI.formatCurrency(taxAmt)}</strong></div>` : ''}
+    <div style="display:flex; justify-content:space-between; padding:6px 0 4px 0; margin-top:4px; border-top:1px dashed var(--cream-300); font-size:15px; font-weight:800; color:var(--primary-950);">
+      <span>TOTAL FACTURA:</span>
+      <span>${UI.formatCurrency(total)}</span>
+    </div>
+    <div style="display:flex; justify-content:space-between; padding:2px 0; color:#059669;">
+      <span>Abonos / Pagos Aplicados:</span>
+      <strong>${UI.formatCurrency(paid)}</strong>
+    </div>
+    <div style="display:flex; justify-content:space-between; padding:4px 0 0 0; font-size:14px; font-weight:800; color:${balance > 0.01 ? '#dc2626' : '#059669'};">
+      <span>SALDO PENDIENTE A COBRAR:</span>
+      <span>${UI.formatCurrency(balance)}</span>
+    </div>
+  `;
+}
+
+async function submitNewInvoice(e) {
+  e.preventDefault();
+  const mode = document.getElementById('inv-recipient-mode')?.value || 'CLIENTE';
+  const isAssoc = mode === 'ASOCIACION';
+  const selectedOrders = getSelectedInvoiceOrders();
+
+  if (selectedOrders.length === 0) {
+    UI.showToast('Selecciona al menos un pedido para emitir la factura.', 'warning');
+    return;
+  }
+
+  // Construir líneas detalladas desde los pedidos seleccionados
+  const items = [];
+  selectedOrders.forEach(o => {
+    const orderItems = o.items || [];
+    if (orderItems.length > 0) {
+      orderItems.forEach(it => {
+        items.push({
+          order_id: o.id,
+          order_number: o.order_number,
+          delivery_date: o.delivery_date,
+          customer_name: o.customer_name || '',
+          product_name: it.product_name || 'Producto',
+          quantity: parseFloat(it.quantity) || 1,
+          unit_price: parseFloat(it.unit_price) || 0,
+          subtotal: parseFloat(it.subtotal) || 0
+        });
+      });
+    } else {
+      items.push({
+        order_id: o.id,
+        order_number: o.order_number,
+        delivery_date: o.delivery_date,
+        customer_name: o.customer_name || '',
+        product_name: `Pedido #${o.order_number}`,
+        quantity: 1,
+        unit_price: parseFloat(o.total_amount) || 0,
+        subtotal: parseFloat(o.total_amount) || 0
+      });
+    }
+  });
+
+  const payload = {
+    recipient_type: mode,
+    customer_id: !isAssoc ? Number(document.getElementById('inv-customer-select').value) : null,
+    association_id: isAssoc ? Number(document.getElementById('inv-association-select').value) : null,
+    recipient_name: document.getElementById('inv-rec-name').value.trim(),
+    recipient_tax_id: document.getElementById('inv-rec-taxid').value.trim(),
+    recipient_phone: document.getElementById('inv-rec-phone').value.trim(),
+    recipient_email: document.getElementById('inv-rec-email').value.trim(),
+    recipient_address: document.getElementById('inv-rec-address').value.trim(),
+    issue_date: document.getElementById('inv-issue-date').value,
+    due_date: document.getElementById('inv-due-date').value,
+    sale_condition: document.getElementById('inv-sale-condition').value,
+    payment_method: document.getElementById('inv-payment-method').value,
+    discount_amount: parseFloat(document.getElementById('inv-discount-input').value) || 0,
+    commission_pct: isAssoc ? (parseFloat(document.getElementById('inv-comm-pct-input').value) || 0) : 0,
+    deduct_commission: isAssoc ? Boolean(document.getElementById('inv-deduct-comm-checkbox').checked) : false,
+    tax_pct: parseFloat(document.getElementById('inv-tax-pct-input').value) || 0,
+    total_paid: parseFloat(document.getElementById('inv-paid-input').value) || 0,
+    order_ids: selectedOrders.map(o => o.id),
+    items,
+    notes: document.getElementById('inv-notes-input').value.trim()
+  };
+
+  const btn = document.getElementById('btn-submit-invoice');
+  const origHtml = btn ? btn.innerHTML : '';
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = '<i class="ti ti-loader ti-spin"></i> Emitiendo...';
+  }
+
+  try {
+    const created = await API.createInvoice(payload);
+    UI.closeModal('modal-new-invoice');
+    UI.showToast(`¡Factura #${created.invoice_number} emitida con éxito!`, 'success');
+    if (AppState.currentView === 'invoicing') {
+      loadInvoices();
+    }
+    openInvoicePreviewModal(created);
+  } catch (err) {
+    UI.showToast(err.message, 'error');
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = origHtml;
+    }
+  }
+}
+
+async function markInvoicePaid(invoiceId, invoiceNumber) {
+  if (!confirm(`¿Confirmas marcar la factura #${invoiceNumber} como PAGADA en su totalidad?`)) return;
+  try {
+    const res = await API.updateInvoiceStatus(invoiceId, { payment_status: 'PAGADA' });
+    UI.showToast(res.message || 'Factura marcada como pagada', 'success');
+    loadInvoices();
+  } catch (err) {
+    UI.showToast(err.message, 'error');
+  }
+}
+
+async function annulInvoice(invoiceId, invoiceNumber) {
+  if (!confirm(`¿Deseas ANULAR la factura #${invoiceNumber}? El consecutivo se mantendrá en el historial y los pedidos asociados quedarán disponibles para refacturarse.`)) return;
+  try {
+    const res = await API.updateInvoiceStatus(invoiceId, { payment_status: 'ANULADA' });
+    UI.showToast(res.message || 'Factura anulada', 'success');
+    loadInvoices();
+  } catch (err) {
+    UI.showToast(err.message, 'error');
+  }
+}
+
+async function confirmDeleteInvoice(invoiceId, invoiceNumber) {
+  if (!confirm(`¿Estás seguro de eliminar permanentemente la factura #${invoiceNumber}?`)) return;
+  try {
+    const res = await API.deleteInvoice(invoiceId);
+    UI.showToast(res.message || 'Factura eliminada', 'success');
+    loadInvoices();
+  } catch (err) {
+    UI.showToast(err.message, 'error');
+  }
+}
+
+// ==================== VISTA PREVIA, PDF, CORREO Y WHATSAPP DE FACTURA ====================
+async function openInvoicePreviewModal(invoiceOrId) {
+  let inv = invoiceOrId;
+  if (typeof invoiceOrId === 'string' || typeof invoiceOrId === 'number') {
+    inv = (currentInvoicesList || []).find(x => String(x.id) === String(invoiceOrId));
+    if (!inv) {
+      try {
+        inv = await API.getInvoice(invoiceOrId);
+      } catch (err) {
+        UI.showToast('Error cargando factura: ' + err.message, 'error');
+        return;
+      }
+    }
+  }
+  if (!inv) return;
+  activeInvoicePreview = inv;
+
+  const titleEl = document.getElementById('modal-invoice-preview-title');
+  if (titleEl) titleEl.innerHTML = `<i class="ti ti-file-invoice"></i> Factura #${inv.invoice_number}`;
+
+  renderInvoiceDocument(inv);
+
+  const strip = document.getElementById('invoice-recipient-strip');
+  if (strip) {
+    strip.innerHTML = `
+      <span><strong>${inv.recipient_type === 'ASOCIACION' ? 'Asociación' : 'Cliente'}:</strong> ${inv.recipient_name}</span>
+      <span>📧 ${inv.recipient_email ? `<strong>${inv.recipient_email}</strong>` : '<span style="color:#b45309;">Sin correo (se pedirá al enviar)</span>'}</span>
+      <span>📱 ${inv.recipient_phone ? `<strong>${inv.recipient_phone}</strong>` : '<span style="color:#b45309;">Sin WhatsApp (se pedirá al enviar)</span>'}</span>
+    `;
+  }
+
+  UI.openModal('modal-invoice-preview');
+}
+
+function renderInvoiceDocument(inv) {
+  const el = document.getElementById('invoice-document-content');
+  if (!el) return;
+
+  const s = AppState.settings || {};
+  let bName = s.bakery_name || 'Dulce Menta';
+  let bSub = s.bakery_subtitle || 'Panadería & Repostería Artesanal';
+  if (!s.bakery_subtitle && bName.includes('—')) {
+    const parts = bName.split('—');
+    bName = parts[0].trim();
+    bSub = parts[1].trim();
+  }
+  const bTaxId = s.tax_id || '';
+  const bPhone = s.phone || '+506 8888-1234';
+  const bAddress = s.address || '';
+  const bFooter = s.receipt_footer || '¡Gracias por su preferencia!';
+
+  const isAssoc = inv.recipient_type === 'ASOCIACION';
+  const isAnnulled = inv.payment_status === 'ANULADA';
+  const items = inv.items || [];
+  const orderNums = [...new Set(items.map(it => it.order_number).filter(Boolean))];
+
+  const statusColor = inv.payment_status === 'PAGADA' ? '#059669'
+    : (inv.payment_status === 'ANULADA' ? '#64748b' : '#dc2626');
+
+  el.innerHTML = `
+    <div style="position:relative;">
+      ${isAnnulled ? `<div style="position:absolute; top:40%; left:50%; transform:translate(-50%,-50%) rotate(-20deg); font-size:54px; font-weight:900; color:rgba(220,38,38,0.18); border:6px solid rgba(220,38,38,0.22); padding:8px 24px; border-radius:12px; pointer-events:none;">ANULADA</div>` : ''}
+
+      <!-- Encabezado Emisor + Consecutivo -->
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:12px; border-bottom:2px solid #0d9488; padding-bottom:12px; margin-bottom:14px;">
+        <div>
+          <div style="font-size:21px; font-weight:800; color:#0f766e;">${bName.toUpperCase()}</div>
+          <div style="font-size:12px; color:#475569;">${bSub}</div>
+          ${bTaxId ? `<div style="font-size:11px; color:#475569; margin-top:2px;"><strong>Cédula:</strong> ${bTaxId}</div>` : ''}
+          <div style="font-size:11px; color:#64748b; margin-top:2px;">Tel: ${bPhone}${bAddress ? ' • ' + bAddress : ''}</div>
+        </div>
+        <div style="text-align:right; background:#f8fafc; border:1.5px solid #0d9488; border-radius:8px; padding:10px 14px; min-width:210px;">
+          <div style="font-size:10px; font-weight:800; color:#0f766e; text-transform:uppercase; letter-spacing:1px;">FACTURA • CONSECUTIVO</div>
+          <div style="font-size:18px; font-weight:900; color:#0f172a; margin:2px 0;">${inv.invoice_number}</div>
+          <div style="font-size:11px; color:#475569;"><strong>Fecha Emisión:</strong> ${UI.formatDate(inv.issue_date)}</div>
+          ${inv.due_date ? `<div style="font-size:11px; color:#475569;"><strong>Vencimiento:</strong> ${UI.formatDate(inv.due_date)}</div>` : ''}
+          <div style="font-size:11px; font-weight:800; color:${statusColor}; margin-top:3px;">ESTADO: ${inv.payment_status}</div>
+        </div>
+      </div>
+
+      <!-- Receptor & Condiciones -->
+      <div style="display:grid; grid-template-columns: 1.3fr 0.7fr; gap:10px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:10px 12px; margin-bottom:14px; font-size:12px;">
+        <div>
+          <div style="font-size:10px; color:#64748b; text-transform:uppercase; font-weight:700;">Facturado a (${isAssoc ? 'Asociación' : 'Cliente — Venta Directa'})</div>
+          <div style="font-size:15px; font-weight:800; color:#0f172a; margin-top:2px;">${inv.recipient_name}</div>
+          ${inv.recipient_tax_id ? `<div style="font-size:11px; color:#475569;"><strong>ID / Cédula:</strong> ${inv.recipient_tax_id}</div>` : ''}
+          <div style="font-size:11px; color:#475569;">${inv.recipient_phone || 'Sin teléfono'}${inv.recipient_email ? ' • ' + inv.recipient_email : ''}</div>
+          ${inv.recipient_address ? `<div style="font-size:11px; color:#64748b;">${inv.recipient_address}</div>` : ''}
+        </div>
+        <div style="text-align:right;">
+          <div style="font-size:10px; color:#64748b; text-transform:uppercase; font-weight:700;">Condiciones de Cobro</div>
+          <div style="font-size:12px; font-weight:700; color:#0f172a; margin-top:2px;">${getSaleConditionLabel(inv.sale_condition)}</div>
+          <div style="font-size:11px; color:#475569;">${getPaymentMethodLabel(inv.payment_method)}</div>
+          ${orderNums.length > 0 ? `<div style="font-size:10px; color:#0f766e; margin-top:4px;"><strong>Pedidos:</strong> ${orderNums.slice(0, 5).join(', ')}${orderNums.length > 5 ? ` (+${orderNums.length - 5})` : ''}</div>` : ''}
+        </div>
+      </div>
+
+      <!-- Tabla de Detalle de Productos / Pedidos -->
+      <table style="width:100%; border-collapse:collapse; font-size:11px; margin-bottom:14px;">
+        <thead>
+          <tr style="background:#0f766e; color:#ffffff;">
+            <th style="padding:7px 6px; text-align:left;">Fecha / Pedido</th>
+            ${isAssoc ? '<th style="padding:7px 6px; text-align:left;">Cliente</th>' : ''}
+            <th style="padding:7px 6px; text-align:left;">Descripción / Producto</th>
+            <th style="padding:7px 6px; text-align:center;">Cant.</th>
+            <th style="padding:7px 6px; text-align:right;">Precio Unit.</th>
+            <th style="padding:7px 6px; text-align:right;">Subtotal</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${items.map(it => `
+            <tr style="border-bottom:1px solid #e2e8f0;">
+              <td style="padding:6px; white-space:nowrap;">${UI.formatDate(it.delivery_date)}<div style="font-size:9px; color:#64748b;">#${it.order_number || ''}</div></td>
+              ${isAssoc ? `<td style="padding:6px; font-weight:600;">${it.customer_name || '—'}</td>` : ''}
+              <td style="padding:6px;">${it.product_name}</td>
+              <td style="padding:6px; text-align:center; font-weight:700;">${it.quantity}</td>
+              <td style="padding:6px; text-align:right;">${UI.formatCurrency(it.unit_price)}</td>
+              <td style="padding:6px; text-align:right; font-weight:700;">${UI.formatCurrency(it.subtotal)}</td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+
+      <!-- Bloque de Detalles del Cobro -->
+      <div style="display:grid; grid-template-columns: 1.15fr 0.85fr; gap:12px; align-items:start;">
+        <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:10px 12px; font-size:11px; color:#334155;">
+          <div style="font-weight:800; color:#0f172a; text-transform:uppercase; font-size:10px; margin-bottom:4px;">Detalles e Instrucciones de Cobro</div>
+          <div><strong>Medio de Pago:</strong> ${getPaymentMethodLabel(inv.payment_method)}</div>
+          <div><strong>Condición:</strong> ${getSaleConditionLabel(inv.sale_condition)}${inv.due_date ? ` (Vence: ${UI.formatDate(inv.due_date)})` : ''}</div>
+          ${inv.notes ? `<div style="margin-top:6px; padding-top:6px; border-top:1px dashed #cbd5e1;">${inv.notes}</div>` : ''}
+          ${isAssoc && (inv.commission_amount || 0) > 0 && !inv.deduct_commission ? `<div style="margin-top:6px; color:#1d4ed8;"><strong>Nota Asociación:</strong> Retribución informativa (${inv.commission_pct}%): ${UI.formatCurrency(inv.commission_amount)}.</div>` : ''}
+        </div>
+
+        <div style="border:1.5px solid #cbd5e1; border-radius:6px; padding:10px 12px; font-size:12px; background:#fff;">
+          <div style="display:flex; justify-content:space-between; padding:3px 0;">
+            <span style="color:#475569;">Subtotal:</span>
+            <strong>${UI.formatCurrency(inv.subtotal)}</strong>
+          </div>
+          ${(inv.discount_amount || 0) > 0 ? `
+            <div style="display:flex; justify-content:space-between; padding:3px 0; color:#b45309;">
+              <span>(-) Descuento:</span>
+              <strong>-${UI.formatCurrency(inv.discount_amount)}</strong>
+            </div>` : ''}
+          ${isAssoc && (inv.commission_amount || 0) > 0 && inv.deduct_commission ? `
+            <div style="display:flex; justify-content:space-between; padding:3px 0; color:#1d4ed8;">
+              <span>(-) Retrib. Asoc. (${inv.commission_pct}%):</span>
+              <strong>-${UI.formatCurrency(inv.commission_amount)}</strong>
+            </div>` : ''}
+          ${(inv.tax_amount || 0) > 0 ? `
+            <div style="display:flex; justify-content:space-between; padding:3px 0;">
+              <span>(+) IVA (${inv.tax_pct}%):</span>
+              <strong>${UI.formatCurrency(inv.tax_amount)}</strong>
+            </div>` : ''}
+          <div style="display:flex; justify-content:space-between; padding:6px 0 4px 0; margin-top:4px; border-top:2px solid #0f766e; font-size:15px; font-weight:900; color:#0f172a;">
+            <span>TOTAL FACTURA:</span>
+            <span>${UI.formatCurrency(inv.total_amount)}</span>
+          </div>
+          <div style="display:flex; justify-content:space-between; padding:3px 0; color:#059669;">
+            <span>Abonado / Pagado:</span>
+            <strong>${UI.formatCurrency(inv.total_paid)}</strong>
+          </div>
+          <div style="display:flex; justify-content:space-between; padding:5px 6px; margin-top:4px; border-radius:4px; background:${(inv.balance_due || 0) > 0.01 && !isAnnulled ? '#fef2f2' : '#ecfdf5'}; font-size:14px; font-weight:900; color:${(inv.balance_due || 0) > 0.01 && !isAnnulled ? '#dc2626' : '#059669'};">
+            <span>SALDO A COBRAR:</span>
+            <span>${UI.formatCurrency(inv.balance_due)}</span>
+          </div>
+        </div>
+      </div>
+
+      <div style="margin-top:18px; padding-top:10px; border-top:1px dashed #cbd5e1; text-align:center; font-size:11px; color:#64748b;">
+        <div>${bFooter}</div>
+        <div style="font-size:10px; margin-top:3px;">Factura #${inv.invoice_number} emitida por ${bName} el ${UI.formatDate(inv.issue_date)}</div>
+      </div>
+    </div>
+  `;
+}
+
+function buildInvoicePlainText(inv) {
+  const s = AppState.settings || {};
+  let bName = s.bakery_name || 'Dulce Menta';
+  if (bName.includes('—')) bName = bName.split('—')[0].trim();
+  const bFooter = s.receipt_footer || '¡Gracias por su preferencia!';
+  const isAssoc = inv.recipient_type === 'ASOCIACION';
+
+  const lines = (inv.items || []).map(it =>
+    `  • ${UI.formatDate(it.delivery_date)} (#${it.order_number || ''})${isAssoc && it.customer_name ? ` [${it.customer_name}]` : ''}: ${it.quantity}x ${it.product_name} — ${UI.formatCurrency(it.subtotal)}`
+  ).join('\n');
+
+  return `FACTURA #${inv.invoice_number} — ${bName.toUpperCase()}
+Fecha de Emisión: ${UI.formatDate(inv.issue_date)}${inv.due_date ? `\nFecha de Vencimiento: ${UI.formatDate(inv.due_date)}` : ''}
+Facturado a (${isAssoc ? 'Asociación' : 'Cliente'}): ${inv.recipient_name}
+Condición: ${getSaleConditionLabel(inv.sale_condition)} | Medio de Pago: ${getPaymentMethodLabel(inv.payment_method)}
+--------------------------------------------------
+DETALLE:
+${lines}
+--------------------------------------------------
+Subtotal: ${UI.formatCurrency(inv.subtotal)}${(inv.discount_amount || 0) > 0 ? `\nDescuento: -${UI.formatCurrency(inv.discount_amount)}` : ''}${isAssoc && (inv.commission_amount || 0) > 0 ? `\nRetribución Asociación (${inv.commission_pct}%): ${inv.deduct_commission ? '-' : ''}${UI.formatCurrency(inv.commission_amount)}` : ''}${(inv.tax_amount || 0) > 0 ? `\nIVA (${inv.tax_pct}%): ${UI.formatCurrency(inv.tax_amount)}` : ''}
+TOTAL FACTURA: ${UI.formatCurrency(inv.total_amount)}
+Pagado / Abonado: ${UI.formatCurrency(inv.total_paid)}
+SALDO A COBRAR: ${UI.formatCurrency(inv.balance_due)}
+Estado: ${inv.payment_status}${inv.notes ? `\n\nDetalles de cobro: ${inv.notes}` : ''}
+
+${bFooter}`;
+}
+
+async function generateInvoicePDF() {
+  const inv = activeInvoicePreview;
+  const contentEl = document.getElementById('invoice-document-content');
+  if (!inv || !contentEl) return null;
+  if (typeof html2canvas === 'undefined' || !window.jspdf || !window.jspdf.jsPDF) return null;
+
+  const canvas = await html2canvas(contentEl, {
+    scale: 2,
+    backgroundColor: '#ffffff',
+    useCORS: true,
+    logging: false
+  });
+
+  const { jsPDF } = window.jspdf;
+  const pdf = new jsPDF('p', 'mm', 'letter');
+  const pageWidth = pdf.internal.pageSize.getWidth();
+  const pageHeight = pdf.internal.pageSize.getHeight();
+  const margin = 10;
+  const usableWidth = pageWidth - margin * 2;
+  const usableHeight = pageHeight - margin * 2;
+
+  const imgWidth = usableWidth;
+  const imgHeight = (canvas.height * imgWidth) / canvas.width;
+  const imgData = canvas.toDataURL('image/png');
+
+  let heightLeft = imgHeight;
+  let position = margin;
+
+  pdf.addImage(imgData, 'PNG', margin, position, imgWidth, imgHeight);
+  heightLeft -= usableHeight;
+
+  while (heightLeft > 1) {
+    position = heightLeft - imgHeight + margin;
+    pdf.addPage();
+    pdf.addImage(imgData, 'PNG', margin, position, imgWidth, imgHeight);
+    heightLeft -= usableHeight;
+  }
+
+  const safeName = (inv.recipient_name || 'Cliente').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9_-]+/g, '-');
+  const fileName = `Factura-${inv.invoice_number}-${safeName}.pdf`;
+  const blob = pdf.output('blob');
+  return { pdf, blob, fileName };
+}
+
+async function downloadInvoicePDF() {
+  const btn = document.getElementById('btn-download-invoice-pdf');
+  const origHtml = btn ? btn.innerHTML : '';
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = '<i class="ti ti-loader ti-spin"></i> Generando PDF...';
+  }
+  try {
+    const res = await generateInvoicePDF();
+    if (!res) {
+      printInvoiceDocument();
+      return;
+    }
+    res.pdf.save(res.fileName);
+    UI.showToast(`¡PDF descargado: ${res.fileName}!`, 'success');
+  } catch (err) {
+    UI.showToast('Error al generar PDF: ' + err.message, 'error');
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = origHtml;
+    }
+  }
+}
+
+function printInvoiceDocument() {
+  const contentEl = document.getElementById('invoice-document-content');
+  if (!contentEl) return;
+  const win = window.open('', '_blank', 'width=850,height=900');
+  if (!win) {
+    window.print();
+    return;
+  }
+  win.document.write(`
+    <!DOCTYPE html>
+    <html lang="es">
+    <head>
+      <meta charset="UTF-8">
+      <title>Factura ${activeInvoicePreview ? activeInvoicePreview.invoice_number : ''}</title>
+      <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600;700;800;900&display=swap" rel="stylesheet">
+      <style>
+        body { font-family: 'Outfit', sans-serif; margin: 20px; color: #0f172a; background: #fff; }
+        @media print { body { margin: 0; } }
+      </style>
+    </head>
+    <body>${contentEl.innerHTML}</body>
+    </html>
+  `);
+  win.document.close();
+  win.focus();
+  setTimeout(() => { win.print(); }, 350);
+}
+
+async function shareInvoiceEmail() {
+  const inv = activeInvoicePreview;
+  if (!inv) return;
+
+  const s = AppState.settings || {};
+  let bName = s.bakery_name || 'Dulce Menta';
+  if (bName.includes('—')) bName = bName.split('—')[0].trim();
+
+  let email = inv.recipient_email || '';
+  if (!email) {
+    email = prompt('Introduce el correo electrónico para enviar la factura:', '') || '';
+    if (!email.trim()) return;
+  }
+
+  const subject = `Factura #${inv.invoice_number} — ${inv.recipient_name} — ${bName}`;
+  const plainText = buildInvoicePlainText(inv);
+  const btn = document.getElementById('btn-share-invoice-email');
+  const origHtml = btn ? btn.innerHTML : '';
+
+  if (s.emailjs_service_id && s.emailjs_template_id && s.emailjs_public_key && typeof emailjs !== 'undefined') {
+    if (btn) {
+      btn.disabled = true;
+      btn.innerHTML = '<i class="ti ti-loader ti-spin"></i> Enviando...';
+    }
+    try {
+      const templateParams = {
+        to_email: email.trim(),
+        email: email.trim(),
+        user_email: email.trim(),
+        recipient: email.trim(),
+        client_email: email.trim(),
+        to_name: inv.recipient_name,
+        user_name: inv.recipient_name,
+        customer_name: inv.recipient_name,
+        order_number: inv.invoice_number,
+        delivery_date: UI.formatDate(inv.issue_date),
+        total_amount: UI.formatCurrency(inv.total_amount),
+        total_paid: UI.formatCurrency(inv.total_paid),
+        pending_balance: UI.formatCurrency(inv.balance_due),
+        bakery_name: bName,
+        footer_message: s.receipt_footer || '',
+        message: plainText
+      };
+      await emailjs.send(
+        s.emailjs_service_id.trim(),
+        s.emailjs_template_id.trim(),
+        templateParams,
+        s.emailjs_public_key.trim()
+      );
+      UI.showToast(`¡Factura #${inv.invoice_number} enviada por correo a ${email}!`, 'success', 5000);
+      return;
+    } catch (err) {
+      console.error('Error EmailJS factura:', err);
+      UI.showToast('Error con EmailJS; abriendo cliente de correo...', 'warning');
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.innerHTML = origHtml;
+      }
+    }
+  }
+
+  try {
+    const pdfRes = await generateInvoicePDF();
+    if (pdfRes) {
+      pdfRes.pdf.save(pdfRes.fileName);
+      UI.showToast('PDF descargado para adjuntar. Abriendo cliente de correo...', 'info', 5000);
+    }
+  } catch (e) {}
+
+  window.open(`mailto:${encodeURIComponent(email.trim())}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(plainText)}`, '_blank');
+}
+
+async function shareInvoiceWhatsApp() {
+  const inv = activeInvoicePreview;
+  if (!inv) return;
+
+  let phone = inv.recipient_phone || '';
+  if (!phone) {
+    phone = prompt('Introduce el número de WhatsApp para enviar la factura (ej: +506 8888-0000):', '') || '';
+    if (!phone.trim()) return;
+  }
+
+  const cleanPhone = phone.replace(/[^0-9]/g, '');
+  if (!cleanPhone) {
+    UI.showToast('Número de WhatsApp inválido.', 'warning');
+    return;
+  }
+
+  const plainText = buildInvoicePlainText(inv);
+  const btn = document.getElementById('btn-share-invoice-whatsapp');
+  const origHtml = btn ? btn.innerHTML : '';
+
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = '<i class="ti ti-loader ti-spin"></i> Preparando PDF...';
+  }
+
+  try {
+    const pdfRes = await generateInvoicePDF();
+    if (pdfRes) {
+      const pdfFile = new File([pdfRes.blob], pdfRes.fileName, { type: 'application/pdf' });
+      if (navigator.canShare && navigator.canShare({ files: [pdfFile] })) {
+        try {
+          await navigator.share({
+            files: [pdfFile],
+            title: `Factura #${inv.invoice_number}`,
+            text: plainText
+          });
+          UI.showToast('¡Factura PDF compartida!', 'success');
+          return;
+        } catch (shareErr) {
+          if (shareErr.name === 'AbortError') return;
+        }
+      }
+      pdfRes.pdf.save(pdfRes.fileName);
+      UI.showToast(`PDF descargado (${pdfRes.fileName}). Adjúntalo en el chat de WhatsApp que se abrió.`, 'success', 6000);
+    }
+  } catch (e) {
+    console.warn('Error preparando PDF de factura para WhatsApp:', e);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = origHtml;
+    }
+  }
+
+  window.open(`https://wa.me/${cleanPhone}?text=${encodeURIComponent(plainText)}`, '_blank');
+}

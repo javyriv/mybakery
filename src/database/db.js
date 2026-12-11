@@ -99,10 +99,55 @@ function applyIncrementalMigrations(db) {
                 db.exec("ALTER TABLE customers ADD COLUMN association_commission_pct REAL;");
             }
         }
+        if (!tables.includes('invoices')) {
+            db.exec(`
+                CREATE TABLE IF NOT EXISTS invoices (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    invoice_number TEXT UNIQUE NOT NULL,
+                    consecutive_num INTEGER NOT NULL,
+                    recipient_type TEXT NOT NULL DEFAULT 'CLIENTE',
+                    customer_id INTEGER,
+                    association_id INTEGER,
+                    recipient_name TEXT NOT NULL,
+                    recipient_tax_id TEXT DEFAULT '',
+                    recipient_phone TEXT DEFAULT '',
+                    recipient_email TEXT DEFAULT '',
+                    recipient_address TEXT DEFAULT '',
+                    issue_date TEXT NOT NULL,
+                    due_date TEXT DEFAULT '',
+                    sale_condition TEXT NOT NULL DEFAULT 'CONTADO',
+                    payment_method TEXT NOT NULL DEFAULT 'SINPE_TRANSFERENCIA',
+                    payment_status TEXT NOT NULL DEFAULT 'PENDIENTE',
+                    subtotal REAL NOT NULL DEFAULT 0,
+                    discount_amount REAL NOT NULL DEFAULT 0,
+                    commission_pct REAL NOT NULL DEFAULT 0,
+                    commission_amount REAL NOT NULL DEFAULT 0,
+                    deduct_commission INTEGER NOT NULL DEFAULT 0,
+                    tax_pct REAL NOT NULL DEFAULT 0,
+                    tax_amount REAL NOT NULL DEFAULT 0,
+                    total_amount REAL NOT NULL DEFAULT 0,
+                    total_paid REAL NOT NULL DEFAULT 0,
+                    balance_due REAL NOT NULL DEFAULT 0,
+                    order_ids_json TEXT NOT NULL DEFAULT '[]',
+                    items_json TEXT NOT NULL DEFAULT '[]',
+                    notes TEXT DEFAULT '',
+                    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+                );
+            `);
+        }
         if (tables.includes('settings')) {
             const assocSetting = db.get("SELECT value FROM settings WHERE key = 'association_commission_pct'");
             if (!assocSetting) {
                 db.run("INSERT OR IGNORE INTO settings (key, value) VALUES ('association_commission_pct', '10')");
+            }
+            const invPrefix = db.get("SELECT value FROM settings WHERE key = 'invoice_prefix'");
+            if (!invPrefix) {
+                db.run("INSERT OR IGNORE INTO settings (key, value) VALUES ('invoice_prefix', 'FAC')");
+            }
+            const invNext = db.get("SELECT value FROM settings WHERE key = 'invoice_next_consecutive'");
+            if (!invNext) {
+                db.run("INSERT OR IGNORE INTO settings (key, value) VALUES ('invoice_next_consecutive', '1')");
             }
         }
     } catch (migErr) {

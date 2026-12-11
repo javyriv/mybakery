@@ -151,7 +151,44 @@ CREATE TABLE IF NOT EXISTS users (
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 
+CREATE TABLE IF NOT EXISTS invoices (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    invoice_number TEXT UNIQUE NOT NULL,
+    consecutive_num INTEGER NOT NULL,
+    recipient_type TEXT NOT NULL DEFAULT 'CLIENTE',
+    customer_id INTEGER,
+    association_id INTEGER,
+    recipient_name TEXT NOT NULL,
+    recipient_tax_id TEXT DEFAULT '',
+    recipient_phone TEXT DEFAULT '',
+    recipient_email TEXT DEFAULT '',
+    recipient_address TEXT DEFAULT '',
+    issue_date TEXT NOT NULL,
+    due_date TEXT DEFAULT '',
+    sale_condition TEXT NOT NULL DEFAULT 'CONTADO',
+    payment_method TEXT NOT NULL DEFAULT 'SINPE_TRANSFERENCIA',
+    payment_status TEXT NOT NULL DEFAULT 'PENDIENTE',
+    subtotal REAL NOT NULL DEFAULT 0,
+    discount_amount REAL NOT NULL DEFAULT 0,
+    commission_pct REAL NOT NULL DEFAULT 0,
+    commission_amount REAL NOT NULL DEFAULT 0,
+    deduct_commission INTEGER NOT NULL DEFAULT 0,
+    tax_pct REAL NOT NULL DEFAULT 0,
+    tax_amount REAL NOT NULL DEFAULT 0,
+    total_amount REAL NOT NULL DEFAULT 0,
+    total_paid REAL NOT NULL DEFAULT 0,
+    balance_due REAL NOT NULL DEFAULT 0,
+    order_ids_json TEXT NOT NULL DEFAULT '[]',
+    items_json TEXT NOT NULL DEFAULT '[]',
+    notes TEXT DEFAULT '',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
 -- Índices para optimización de consultas
+CREATE INDEX IF NOT EXISTS idx_invoices_date ON invoices(issue_date);
+CREATE INDEX IF NOT EXISTS idx_invoices_customer ON invoices(customer_id);
+CREATE INDEX IF NOT EXISTS idx_invoices_association ON invoices(association_id);
 CREATE INDEX IF NOT EXISTS idx_inventory_ingredient ON inventory_movements(ingredient_id);
 CREATE INDEX IF NOT EXISTS idx_recipes_product ON recipes(product_id);
 CREATE INDEX IF NOT EXISTS idx_recipes_ingredient ON recipes(ingredient_id);
