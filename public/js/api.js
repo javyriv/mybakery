@@ -69,6 +69,10 @@ const API = {
   // Clientes
   getCustomers: () => API.request('/customers'),
   getCustomer: (id) => API.request(`/customers/${id}`),
+  getCustomerStatus: (params = {}) => {
+    const qs = new URLSearchParams(params).toString();
+    return API.request(`/customers/report/status${qs ? '?' + qs : ''}`);
+  },
   createCustomer: (data) => API.request('/customers', { method: 'POST', body: JSON.stringify(data) }),
   updateCustomer: (id, data) => API.request(`/customers/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
   deleteCustomer: (id, force = false) => API.request(`/customers/${id}${force ? '?force=true' : ''}`, { method: 'DELETE' }),

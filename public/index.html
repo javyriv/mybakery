@@ -48,7 +48,7 @@
       <button class="nav-item" id="dnav-production" onclick="switchView('production')">
         <i class="ti ti-tools-kitchen-2"></i> Recetas & Costos
       </button>
-      <button class="nav-item" id="dnav-inventory" onclick="switchView('inventory')">
+      <button class="nav-item" id="dnav-inventory" onclick="switchView('inventory')" style="display:none;">
         <i class="ti ti-package"></i> Inventario
       </button>
       <button class="nav-item" id="dnav-orders" onclick="switchView('orders')">
@@ -79,7 +79,7 @@
           <i class="ti ti-logout"></i>
         </button>
       </div>
-      <button class="header-badge-btn" title="Alertas de Inventario" onclick="switchView('inventory', 'ALERTS')">
+      <button class="header-badge-btn" id="btn-header-inv-alerts" title="Alertas de Inventario" onclick="switchView('inventory', 'ALERTS')" style="display:none;">
         <i class="ti ti-bell"></i>
         <span class="badge-dot" id="header-alert-count" style="display:none;">0</span>
       </button>
@@ -124,10 +124,11 @@
           <span class="stat-value" id="stat-month-sales">₡0</span>
           <span class="stat-sub" id="stat-month-orders">0 pedidos</span>
         </div>
-        <div class="stat-card red">
-          <span class="stat-label">Stock en Alerta</span>
-          <span class="stat-value" id="stat-low-stock-count">0</span>
-          <span class="stat-sub">Bajo mínimo</span>
+        <div class="stat-card red" style="cursor:pointer;" onclick="openCustomersStatusWithDebt()" title="Ver clientes con saldo pendiente">
+          <span class="stat-label">Clientes con Saldo</span>
+          <span class="stat-value" id="stat-customers-debt-count">0</span>
+          <span class="stat-sub">Con pagos pendientes</span>
+          <span id="stat-low-stock-count" style="display:none;">0</span>
         </div>
       </div>
 
@@ -138,7 +139,7 @@
         <div style="display:grid; grid-template-columns: repeat(2, 1fr); gap: 10px;">
           <button class="btn btn-primary" onclick="openNewOrderModal()"><i class="ti ti-calendar-plus"></i> Tomar Pedido</button>
           <button class="btn btn-accent" onclick="switchView('production')"><i class="ti ti-calculator"></i> Proyectar Costos</button>
-          <button class="btn btn-secondary" onclick="openStockAdjustmentModal()"><i class="ti ti-truck-delivery"></i> Registrar Compra</button>
+          <button class="btn btn-secondary" onclick="switchView('customers', 'status')"><i class="ti ti-report-money"></i> Estatus Clientes</button>
           <button class="btn btn-secondary" onclick="openNewCustomerModal()"><i class="ti ti-user-plus"></i> Nuevo Cliente</button>
           <button class="btn btn-secondary" style="grid-column: span 2;" onclick="openSettingsModal()"><i class="ti ti-settings"></i> Configuración del Negocio & Comprobantes</button>
         </div>
@@ -161,8 +162,8 @@
           <span class="badge badge-mint">Escalabilidad de Insumos</span>
         </div>
         <p style="font-size:13px; color:var(--cream-700); margin-bottom:14px;">
-          Selecciona un producto y la cantidad deseada. Calcula al instante los insumos totales necesarios, 
-          compara contra el stock actual en almacén y estima costo de inversión vs. precio de venta y margen.
+          Selecciona un producto y la cantidad deseada. Calcula al instante los insumos totales necesarios 
+          y estima costo de inversión vs. precio de venta y margen.
         </p>
 
         <div style="display:grid; grid-template-columns: 1fr 120px; gap: 10px; margin-bottom: 14px;">
@@ -193,23 +194,31 @@
           <div style="background:var(--cream-100); border-radius:var(--radius-md); padding:12px; margin-bottom:14px;">
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
               <span style="font-weight:700; font-size:14px; color:var(--primary-950);">
-                <i class="ti ti-list-check"></i> Insumos Requeridos vs. Stock en Almacén
+                <i class="ti ti-list-check"></i> Insumos Requeridos para la Producción
               </span>
-              <span id="proj-stock-status-badge" class="badge"></span>
+              <span id="proj-stock-status-badge" class="badge" style="display:none;"></span>
             </div>
             <div id="proj-ingredients-table" style="max-height: 250px; overflow-y: auto;"></div>
           </div>
 
-          <button id="btn-execute-production" class="btn btn-primary btn-block" onclick="executeProductionBatch()">
+          <button id="btn-execute-production" class="btn btn-primary btn-block" onclick="executeProductionBatch()" style="display:none;">
             <i class="ti ti-flame"></i> Ejecutar Producción / Descontar Insumos del Inventario
           </button>
         </div>
       </div>
 
       <div class="card">
-        <div class="card-header">
+        <div class="card-header" style="flex-wrap:wrap; gap:8px;">
           <div class="card-title"><i class="ti ti-cake"></i> Catálogo de Productos & Recetas</div>
-          <button class="btn btn-primary btn-sm" onclick="openNewProductModal()"><i class="ti ti-plus"></i> Nuevo Producto</button>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button class="btn btn-secondary btn-sm" onclick="openIngredientsCatalogModal()" title="Ver y editar precios o unidades de insumos">
+              <i class="ti ti-list-details"></i> Insumos
+            </button>
+            <button class="btn btn-secondary btn-sm" onclick="openNewIngredientModal()" title="Crear un nuevo insumo para recetas">
+              <i class="ti ti-sparkles"></i> Nuevo Insumo
+            </button>
+            <button class="btn btn-primary btn-sm" onclick="openNewProductModal()"><i class="ti ti-plus"></i> Nuevo Producto</button>
+          </div>
         </div>
         <div id="products-list-container"></div>
       </div>
@@ -264,7 +273,10 @@
           <button class="tab-chip" id="order-tab-all" onclick="filterOrdersPeriod('all')">Todos</button>
         </div>
 
-        <div style="display:flex; gap:8px; margin-bottom:14px; overflow-x:auto; align-items:center;">
+        <div style="display:flex; gap:8px; margin-bottom:14px; flex-wrap:wrap; align-items:center;">
+          <select id="orders-customer-filter" class="form-control" style="max-width:220px; min-height:40px; font-size:13px;" onchange="loadOrders()">
+            <option value="">👤 Cliente: Todos</option>
+          </select>
           <select id="orders-status-filter" class="form-control" style="max-width:180px; min-height:40px; font-size:13px;" onchange="loadOrders()">
             <option value="">Estado: Todos</option>
             <option value="PENDIENTE">🕒 Pendiente</option>
@@ -290,21 +302,93 @@
         <div id="orders-list-container"></div>
       </div>
     </section>
-        <div id="orders-list-container"></div>
-      </div>
-    </section>
 
     <!-- VISTA 5: CLIENTES & PAGOS -->
     <section id="view-customers" class="app-view" style="display:none;">
       <div class="card">
-        <div class="card-header">
-          <div class="card-title"><i class="ti ti-users"></i> Directorio de Clientes & Pagos</div>
+        <div class="card-header" style="flex-wrap:wrap; gap:8px;">
+          <div class="card-title"><i class="ti ti-users"></i> Clientes & Estado de Cuenta</div>
           <button class="btn btn-primary btn-sm" onclick="openNewCustomerModal()"><i class="ti ti-plus"></i> Nuevo Cliente</button>
         </div>
-        <div class="form-group">
-          <input type="text" id="customers-search-input" class="form-control" placeholder="🔍 Buscar cliente por nombre o teléfono..." oninput="renderCustomersList()">
+
+        <div class="filter-tabs" style="margin-bottom:14px;">
+          <button class="tab-chip active" id="cust-subtab-directory" onclick="switchCustomersSubTab('directory')">
+            <i class="ti ti-address-book"></i> Directorio de Clientes
+          </button>
+          <button class="tab-chip" id="cust-subtab-status" onclick="switchCustomersSubTab('status')">
+            <i class="ti ti-report-money"></i> Estatus & Estado de Cuenta
+          </button>
         </div>
-        <div id="customers-list-container"></div>
+
+        <!-- SUB-VISTA 1: DIRECTORIO DE CLIENTES -->
+        <div id="customers-subview-directory">
+          <div class="form-group">
+            <input type="text" id="customers-search-input" class="form-control" placeholder="🔍 Buscar cliente por nombre o teléfono..." oninput="renderCustomersList()">
+          </div>
+          <div id="customers-list-container"></div>
+        </div>
+
+        <!-- SUB-VISTA 2: ESTATUS & ESTADO DE CUENTA DE CLIENTES -->
+        <div id="customers-subview-status" style="display:none;">
+          <!-- Selector de cliente y filtro rápido de deuda -->
+          <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end; margin-bottom:12px;">
+            <div style="flex:1; min-width:220px;">
+              <label class="form-label" style="font-size:12px; margin-bottom:4px;"><i class="ti ti-user-search"></i> Seleccionar Cliente</label>
+              <select id="cust-status-customer-select" class="form-control" style="min-height:40px; font-size:13px;" onchange="loadCustomerStatusReport()">
+                <option value="">📊 Todos los Clientes (Resumen General)</option>
+              </select>
+            </div>
+            <div style="min-width:180px;">
+              <label class="form-label" style="font-size:12px; margin-bottom:4px;"><i class="ti ti-filter"></i> Estatus de Saldo</label>
+              <select id="cust-status-debt-filter" class="form-control" style="min-height:40px; font-size:13px;" onchange="loadCustomerStatusReport()">
+                <option value="all">Todos los estatus</option>
+                <option value="with_debt">🔴 Solo con Saldo Pendiente</option>
+                <option value="paid">🟢 Solo Al Día / Pagados</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Filtros rápidos de período -->
+          <div class="filter-tabs" style="margin-bottom:10px;">
+            <button class="tab-chip" id="cust-status-period-today" onclick="filterCustomerStatusPeriod('today')">Hoy</button>
+            <button class="tab-chip" id="cust-status-period-week" onclick="filterCustomerStatusPeriod('week')">7 Días</button>
+            <button class="tab-chip active" id="cust-status-period-month" onclick="filterCustomerStatusPeriod('month')">Este Mes</button>
+            <button class="tab-chip" id="cust-status-period-prev_month" onclick="filterCustomerStatusPeriod('prev_month')">Mes Anterior</button>
+            <button class="tab-chip" id="cust-status-period-all" onclick="filterCustomerStatusPeriod('all')">Histórico Total</button>
+          </div>
+
+          <!-- Barra de Mes Determinado y Rango Desde/Hasta -->
+          <div style="background:var(--cream-100); border:1px solid var(--cream-200); border-radius:var(--radius-md); padding:10px 14px; margin-bottom:16px; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px;">
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+              <span style="font-size:12px; font-weight:700; color:var(--primary-900); display:flex; align-items:center; gap:5px;">
+                <i class="ti ti-calendar-event"></i> Rango de Fechas:
+              </span>
+              <div style="display:flex; align-items:center; gap:5px;">
+                <label style="font-size:11px; color:var(--cream-700); font-weight:600;">Desde:</label>
+                <input type="date" id="cust-status-date-from" class="form-control" style="font-size:12px; padding:4px 8px; min-height:34px; width:135px;">
+              </div>
+              <div style="display:flex; align-items:center; gap:5px;">
+                <label style="font-size:11px; color:var(--cream-700); font-weight:600;">Hasta:</label>
+                <input type="date" id="cust-status-date-to" class="form-control" style="font-size:12px; padding:4px 8px; min-height:34px; width:135px;">
+              </div>
+              <button class="btn btn-primary btn-sm" onclick="applyCustomerStatusCustomRange()" style="min-height:34px; padding:0 12px; font-size:12px;">
+                <i class="ti ti-search"></i> Consultar
+              </button>
+              <button class="btn btn-secondary btn-sm" id="btn-clear-cust-status-range" onclick="clearCustomerStatusCustomRange()" style="display:none; min-height:34px; padding:0 10px; font-size:12px;">
+                ✕ Limpiar
+              </button>
+            </div>
+            <div style="display:flex; align-items:center; gap:6px;">
+              <label style="font-size:11px; color:var(--cream-700); font-weight:600;"><i class="ti ti-calendar-month"></i> Mes específico:</label>
+              <input type="month" id="cust-status-month-picker" class="form-control" style="font-size:12px; padding:4px 8px; min-height:34px; width:145px;" onchange="filterCustomerStatusByMonth(this.value)" title="Consultar todo un mes">
+            </div>
+          </div>
+
+          <!-- Resultados del Estatus de Cliente(s) -->
+          <div id="cust-status-report-container">
+            <div style="text-align:center; padding:30px; color:var(--cream-500);">Cargando estado de cuenta...</div>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -313,11 +397,16 @@
       <div class="card">
         <div class="card-header" style="flex-wrap:wrap; gap:10px;">
           <div class="card-title"><i class="ti ti-chart-bar"></i> Rendimiento Financiero</div>
-          <div class="filter-tabs" style="margin-bottom:0;">
-            <button class="tab-chip" id="metrics-tab-today" onclick="filterMetricsPeriod('today')">Hoy</button>
-            <button class="tab-chip" id="metrics-tab-week" onclick="filterMetricsPeriod('week')">7 Días</button>
-            <button class="tab-chip active" id="metrics-tab-month" onclick="filterMetricsPeriod('month')">Este Mes</button>
-            <button class="tab-chip" id="metrics-tab-all" onclick="filterMetricsPeriod('all')">Histórico</button>
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <button class="btn btn-secondary btn-sm" onclick="openInventoryHistoryModal()" title="Consultar histórico de ingredientes y recetas consumidas">
+              <i class="ti ti-history"></i> Histórico Insumos
+            </button>
+            <div class="filter-tabs" style="margin-bottom:0;">
+              <button class="tab-chip" id="metrics-tab-today" onclick="filterMetricsPeriod('today')">Hoy</button>
+              <button class="tab-chip" id="metrics-tab-week" onclick="filterMetricsPeriod('week')">7 Días</button>
+              <button class="tab-chip active" id="metrics-tab-month" onclick="filterMetricsPeriod('month')">Este Mes</button>
+              <button class="tab-chip" id="metrics-tab-all" onclick="filterMetricsPeriod('all')">Histórico</button>
+            </div>
           </div>
         </div>
 
@@ -508,7 +597,7 @@
     <button class="nav-item" id="bnav-production" onclick="switchView('production')">
       <i class="ti ti-tools-kitchen-2"></i> Recetas
     </button>
-    <button class="nav-item" id="bnav-inventory" onclick="switchView('inventory')">
+    <button class="nav-item" id="bnav-inventory" onclick="switchView('inventory')" style="display:none;">
       <i class="ti ti-package"></i> Stock
     </button>
     <button class="nav-item" id="bnav-orders" onclick="switchView('orders')">
@@ -602,7 +691,7 @@
           </div>
         </div>
 
-        <div class="form-group" style="display:flex; align-items:center; gap:8px;">
+        <div class="form-group" style="display:none; align-items:center; gap:8px;">
           <input type="checkbox" id="order-deduct-inventory" style="width:18px; height:18px; accent-color:var(--primary-600);">
           <label for="order-deduct-inventory" style="font-size:13px; cursor:pointer;">
             Descontar insumos del inventario de inmediato
@@ -622,7 +711,7 @@
   </div>
 
   <!-- MODAL 2: REGISTRAR ABONO -->
-  <div id="modal-payment" class="modal-overlay">
+  <div id="modal-payment" class="modal-overlay" style="z-index: 150;">
     <div class="modal-sheet">
       <div class="modal-header">
         <div class="modal-title"><i class="ti ti-cash"></i> Registrar Abono de Pago</div>
@@ -776,7 +865,7 @@
   </div>
 
   <!-- MODAL 4: NUEVO INSUMO -->
-  <div id="modal-new-ingredient" class="modal-overlay">
+  <div id="modal-new-ingredient" class="modal-overlay" style="z-index: 160;">
     <div class="modal-sheet">
       <div class="modal-header">
         <div class="modal-title" id="modal-ingredient-title"><i class="ti ti-sparkles"></i> Nuevo Insumo de Materia Prima</div>
@@ -784,6 +873,7 @@
       </div>
       <form id="form-new-ingredient" onsubmit="submitNewIngredient(event)">
         <input type="hidden" id="ing-edit-id">
+        <input type="hidden" id="ing-from-recipe" value="false">
         <div class="form-group">
           <label class="form-label">Nombre del Insumo *</label>
           <input type="text" id="ing-name-input" class="form-control" required placeholder="Ej: Canela en Polvo">
@@ -814,18 +904,18 @@
           </div>
         </div>
 
-        <div style="display:grid; grid-template-columns: 1fr 1fr 1fr; gap:10px;">
+        <div style="display:grid; grid-template-columns: 1fr; gap:10px;">
           <div class="form-group">
-            <label class="form-label">Costo Unitario</label>
+            <label class="form-label">Costo Unitario (por unidad de medida)</label>
             <input type="number" id="ing-cost-input" class="form-control" step="any" placeholder="0" value="0">
           </div>
-          <div class="form-group">
+          <div class="form-group" style="display:none;">
             <label class="form-label">Stock Inicial</label>
             <input type="number" id="ing-stock-input" class="form-control" step="any" placeholder="0" value="0">
           </div>
-          <div class="form-group">
+          <div class="form-group" style="display:none;">
             <label class="form-label">Stock Mínimo</label>
-            <input type="number" id="ing-min-input" class="form-control" step="any" placeholder="0" value="5">
+            <input type="number" id="ing-min-input" class="form-control" step="any" placeholder="0" value="0">
           </div>
         </div>
 
@@ -909,13 +999,23 @@
         </div>
 
         <div style="background:var(--cream-100); border-radius:var(--radius-md); padding:12px; margin-bottom:14px;">
-          <span style="font-weight:700; font-size:14px; color:var(--primary-900); display:block; margin-bottom:8px;">
-            <i class="ti ti-tools-kitchen-2"></i> Receta Base (Ingredientes para el Lote Completo)
-          </span>
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+            <span style="font-weight:700; font-size:14px; color:var(--primary-900); display:flex; align-items:center; gap:5px;">
+              <i class="ti ti-tools-kitchen-2"></i> Receta Base (Ingredientes del Lote)
+            </span>
+            <button type="button" class="btn btn-primary btn-sm" style="min-height:32px; font-size:12px; padding:4px 10px;" onclick="openNewIngredientModal(true)" title="Crear un nuevo insumo sin salir de la receta">
+              <i class="ti ti-sparkles"></i> Nuevo Insumo
+            </button>
+          </div>
           <div id="recipe-items-builder" style="display:flex; flex-direction:column; gap:8px; margin-bottom:8px;"></div>
-          <button type="button" class="btn btn-secondary btn-sm btn-block" onclick="addRecipeItemRow()">
-            <i class="ti ti-plus"></i> Agregar Ingrediente
-          </button>
+          <div style="display:flex; gap:8px;">
+            <button type="button" class="btn btn-secondary btn-sm btn-block" onclick="addRecipeItemRow()">
+              <i class="ti ti-plus"></i> Agregar Ingrediente
+            </button>
+            <button type="button" class="btn btn-accent btn-sm" style="white-space:nowrap;" onclick="openNewIngredientModal(true)" title="¿No encuentras un insumo? Créalo aquí">
+              <i class="ti ti-sparkles"></i> Crear Insumo
+            </button>
+          </div>
           <div id="recipe-live-summary" style="display:none; font-size:12px; background:#fff; border:1px solid var(--primary-200); border-radius:var(--radius-sm); padding:8px 10px; margin-top:8px;"></div>
         </div>
 
@@ -943,8 +1043,25 @@
     </div>
   </div>
 
+  <!-- MODAL: CATÁLOGO DE INSUMOS PARA RECETAS (SIN CONTROL DE STOCK) -->
+  <div id="modal-ingredients-catalog" class="modal-overlay" style="z-index: 120;">
+    <div class="modal-sheet" style="max-width: 720px; max-height: 88vh; display:flex; flex-direction:column;">
+      <div class="modal-header">
+        <div class="modal-title"><i class="ti ti-list-details"></i> Catálogo de Insumos para Recetas</div>
+        <button class="btn-close-modal" onclick="closeModal('modal-ingredients-catalog')">&times;</button>
+      </div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:12px;">
+        <input type="text" id="catalog-ing-search" class="form-control" placeholder="🔍 Buscar insumo por nombre o categoría..." style="flex:1; min-height:38px; font-size:13px;" oninput="renderIngredientsCatalogModal()">
+        <button class="btn btn-primary btn-sm" onclick="openNewIngredientModal(false)" style="min-height:38px;">
+          <i class="ti ti-sparkles"></i> Nuevo Insumo
+        </button>
+      </div>
+      <div id="ingredients-catalog-list" style="overflow-y:auto; flex:1; display:flex; flex-direction:column; gap:8px;"></div>
+    </div>
+  </div>
+
   <!-- MODAL 6: NUEVO CLIENTE -->
-  <div id="modal-new-customer" class="modal-overlay">
+  <div id="modal-new-customer" class="modal-overlay" style="z-index: 150;">
     <div class="modal-sheet">
       <div class="modal-header">
         <div class="modal-title" id="modal-customer-title"><i class="ti ti-user-plus"></i> Registrar Cliente</div>
@@ -987,7 +1104,7 @@
   </div>
 
   <!-- MODAL 7: TICKET / COMPROBANTE -->
-  <div id="modal-ticket" class="modal-overlay">
+  <div id="modal-ticket" class="modal-overlay" style="z-index: 150;">
     <div class="modal-sheet">
       <div class="modal-header">
         <div class="modal-title"><i class="ti ti-receipt"></i> Comprobante de Pedido</div>
@@ -1213,7 +1330,7 @@
         <button class="tab-chip" id="inv-hist-tab-recipes" onclick="switchInventoryHistorySubTab('recipes')">
           <i class="ti ti-cake"></i> Por Recetas Vendidas & Insumos
         </button>
-        <button class="tab-chip" id="inv-hist-tab-movements" onclick="switchInventoryHistorySubTab('movements')">
+        <button class="tab-chip" id="inv-hist-tab-movements" onclick="switchInventoryHistorySubTab('movements')" style="display:none;">
           <i class="ti ti-arrows-sort"></i> Registro Kárdex (Entradas & Salidas)
         </button>
       </div>
@@ -1316,8 +1433,8 @@
   </div>
 
   <!-- SCRIPTS -->
-  <script src="js/api.js?v=10"></script>
-  <script src="js/ui.js?v=10"></script>
-  <script src="js/app.js?v=10"></script>
+  <script src="js/api.js?v=11"></script>
+  <script src="js/ui.js?v=11"></script>
+  <script src="js/app.js?v=11"></script>
 </body>
 </html>

@@ -30,6 +30,209 @@ router.get('/', (req, res) => {
     }
 });
 
+// Reporte de estatus / estado de cuenta de clientes filtrable por tiempo, mes o rango de fechas
+router.get('/report/status', (req, res) => {
+    try {
+        const { customer_id, period, start_date, end_date, date, debt_filter } = req.query;
+        const today = new Date().toISOString().split('T')[0];
+
+        let dateClause = '';
+        const dateParams = [];
+
+        if (date) {
+            dateClause = ' AND o.delivery_date = ?';
+            dateParams.push(date);
+        } else if (start_date && end_date) {
+            dateClause = ' AND o.delivery_date BETWEEN ? AND ?';
+            dateParams.push(start_date, end_date);
+        } else if (start_date) {
+            dateClause = ' AND o.delivery_date >= ?';
+            dateParams.push(start_date);
+        } else if (end_date) {
+            dateClause = ' AND o.delivery_date <= ?';
+            dateParams.push(end_date);
+        } else if (period === 'today') {
+            dateClause = ' AND o.delivery_date = ?';
+            dateParams.push(today);
+        } else if (period === 'week') {
+            const weekAgo = new Date(Date.now() - 86400000 * 7).toISOString().split('T')[0];
+            dateClause = ' AND o.delivery_date >= ?';
+            dateParams.push(weekAgo);
+        } else if (period === 'month') {
+            const now = new Date();
+            const firstDay = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
+            const lastDay = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+            const endOfMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
+            dateClause = ' AND o.delivery_date BETWEEN ? AND ?';
+            dateParams.push(firstDay, endOfMonth);
+        } else if (period === 'prev_month') {
+            const now = new Date();
+            const prevDate = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+            const py = prevDate.getFullYear();
+            const pm = prevDate.getMonth() + 1;
+            const lastDay = new Date(py, pm, 0).getDate();
+            const firstDay = `${py}-${String(pm).padStart(2, '0')}-01`;
+            const endOfMonth = `${py}-${String(pm).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
+            dateClause = ' AND o.delivery_date BETWEEN ? AND ?';
+            dateParams.push(firstDay, endOfMonth);
+        }
+
+        // Obtener clientes base
+        let customersSql = 'SELECT * FROM customers';
+        const custParams = [];
+        if (customer_id) {
+            customersSql += ' WHERE id = ?';
+            custParams.push(customer_id);
+        }
+        customersSql += ' ORDER BY name ASC';
+        const customersList = query(customersSql, custParams);
+
+        // Obtener pedidos dentro del período
+        let ordersSql = `
+            SELECT 
+                o.id,
+                o.order_number,
+                o.customer_id,
+                o.delivery_date,
+                o.delivery_time,
+                o.delivery_type,
+                o.status,
+                o.payment_status,
+                o.total_amount,
+                o.total_paid,
+                ROUND(o.total_amount - o.total_paid, 2) as balance,
+                o.notes,
+                o.created_at,
+                c.name as customer_name,
+                c.phone as customer_phone
+            FROM orders o
+            JOIN customers c ON o.customer_id = c.id
+            WHERE 1=1 ${dateClause}
+        `;
+        const orderParams = [...dateParams];
+        if (customer_id) {
+            ordersSql += ' AND o.customer_id = ?';
+            orderParams.push(customer_id);
+        }
+        ordersSql += ' ORDER BY o.delivery_date DESC, o.delivery_time DESC, o.id DESC';
+        const orders = query(ordersSql, orderParams);
+
+        // Adjuntar items y pagos a los pedidos
+        let allPayments = [];
+        if (orders.length > 0) {
+            const orderIds = orders.map(o => o.id);
+            const placeholders = orderIds.map(() => '?').join(',');
+
+            const items = query(`
+                SELECT oi.id, oi.order_id, oi.product_id, oi.quantity, oi.unit_price, oi.subtotal, oi.notes, p.name as product_name
+                FROM order_items oi
+                JOIN products p ON oi.product_id = p.id
+                WHERE oi.order_id IN (${placeholders})
+            `, orderIds);
+
+            const itemsByOrder = {};
+            for (const it of items) {
+                if (!itemsByOrder[it.order_id]) itemsByOrder[it.order_id] = [];
+                itemsByOrder[it.order_id].push(it);
+            }
+
+            allPayments = query(`
+                SELECT p.id, p.order_id, p.customer_id, p.amount, p.payment_method, p.reference, p.notes, p.payment_date, o.order_number, o.delivery_date
+                FROM payments p
+                JOIN orders o ON p.order_id = o.id
+                WHERE p.order_id IN (${placeholders})
+                ORDER BY p.payment_date DESC, p.id DESC
+            `, orderIds);
+
+            const paymentsByOrder = {};
+            for (const pay of allPayments) {
+                if (!paymentsByOrder[pay.order_id]) paymentsByOrder[pay.order_id] = [];
+                paymentsByOrder[pay.order_id].push(pay);
+            }
+
+            for (const o of orders) {
+                o.items = itemsByOrder[o.id] || [];
+                o.payments = paymentsByOrder[o.id] || [];
+            }
+        }
+
+        // Agrupar estadísticas por cliente
+        let customerSummaries = customersList.map(c => {
+            const cOrders = orders.filter(o => o.customer_id === c.id && o.status !== 'CANCELADO');
+            const totalOrders = cOrders.length;
+            const totalPurchases = Math.round(cOrders.reduce((s, o) => s + (o.total_amount || 0), 0) * 100) / 100;
+            const totalPaid = Math.round(cOrders.reduce((s, o) => s + (o.total_paid || 0), 0) * 100) / 100;
+            const pendingBalance = Math.round(cOrders.reduce((s, o) => s + Math.max(0, (o.total_amount || 0) - (o.total_paid || 0)), 0) * 100) / 100;
+
+            const orderDates = [...new Set(cOrders.map(o => o.delivery_date).filter(Boolean))];
+            const unpaidOrders = cOrders.filter(o => ((o.total_amount || 0) - (o.total_paid || 0)) > 0.01);
+            const unpaidDates = unpaidOrders.map(o => ({
+                order_id: o.id,
+                order_number: o.order_number,
+                delivery_date: o.delivery_date,
+                total_amount: o.total_amount,
+                total_paid: o.total_paid,
+                balance: Math.round((o.total_amount - o.total_paid) * 100) / 100
+            }));
+
+            return {
+                id: c.id,
+                name: c.name,
+                phone: c.phone,
+                email: c.email,
+                address: c.address,
+                notes: c.notes,
+                total_orders: totalOrders,
+                total_purchases: totalPurchases,
+                total_paid: totalPaid,
+                pending_balance: pendingBalance,
+                order_dates: orderDates,
+                unpaid_orders_count: unpaidOrders.length,
+                unpaid_dates: unpaidDates
+            };
+        });
+
+        if (debt_filter === 'with_debt') {
+            customerSummaries = customerSummaries.filter(c => c.pending_balance > 0.01);
+        } else if (debt_filter === 'paid') {
+            customerSummaries = customerSummaries.filter(c => c.total_orders > 0 && c.pending_balance <= 0.01);
+        }
+
+        // Ordenar: primero quienes deben más, luego quienes tienen más compras
+        customerSummaries.sort((a, b) => {
+            if (b.pending_balance !== a.pending_balance) return b.pending_balance - a.pending_balance;
+            if (b.total_purchases !== a.total_purchases) return b.total_purchases - a.total_purchases;
+            return a.name.localeCompare(b.name);
+        });
+
+        const summary = {
+            total_customers: customerSummaries.length,
+            customers_with_orders: customerSummaries.filter(c => c.total_orders > 0).length,
+            customers_with_debt: customerSummaries.filter(c => c.pending_balance > 0.01).length,
+            total_orders: customerSummaries.reduce((s, c) => s + c.total_orders, 0),
+            total_purchases: Math.round(customerSummaries.reduce((s, c) => s + c.total_purchases, 0) * 100) / 100,
+            total_paid: Math.round(customerSummaries.reduce((s, c) => s + c.total_paid, 0) * 100) / 100,
+            pending_balance: Math.round(customerSummaries.reduce((s, c) => s + c.pending_balance, 0) * 100) / 100
+        };
+
+        const response = {
+            summary,
+            customers: customerSummaries
+        };
+
+        if (customer_id) {
+            response.selected_customer = customerSummaries[0] || null;
+            response.orders = orders;
+            response.payments = allPayments;
+        }
+
+        res.json(response);
+    } catch (err) {
+        console.error('Error generando reporte de estatus de clientes:', err);
+        res.status(500).json({ error: 'Error al consultar el estatus de clientes' });
+    }
+});
+
 // Detalle de cliente con historial de pedidos y pagos
 router.get('/:id', (req, res) => {
     try {

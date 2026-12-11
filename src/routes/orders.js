@@ -2,6 +2,9 @@ const express = require('express');
 const router = express.Router();
 const { query, get, run, transaction } = require('../database/db');
 
+// Control de descuento de inventario desactivado temporalmente a solicitud del usuario
+const INVENTORY_CONTROL_ENABLED = false;
+
 // Función auxiliar para descontar insumos de un pedido
 function deductOrderInventory(orderId, orderNumber) {
     const items = query('SELECT * FROM order_items WHERE order_id = ?', [orderId]);
@@ -78,10 +81,10 @@ function restoreOrderInventory(orderId, orderNumber) {
     run('UPDATE orders SET inventory_deducted = 0 WHERE id = ?', [orderId]);
 }
 
-// Listar pedidos con filtros de fecha y estado
+// Listar pedidos con filtros de fecha, estado y cliente
 router.get('/', (req, res) => {
     try {
-        const { status, payment_status, period, date, start_date, end_date } = req.query;
+        const { status, payment_status, period, date, start_date, end_date, customer_id } = req.query;
         let sql = `
             SELECT 
                 o.id,
@@ -119,6 +122,11 @@ router.get('/', (req, res) => {
             params.push(payment_status);
         }
 
+        if (customer_id) {
+            sql += ` AND o.customer_id = ?`;
+            params.push(customer_id);
+        }
+
         if (date) {
             sql += ` AND o.delivery_date = ?`;
             params.push(date);
@@ -150,7 +158,7 @@ router.get('/', (req, res) => {
             params.push(today);
         }
 
-        if (start_date || end_date || period === 'history' || period === 'past' || period === 'all') {
+        if (start_date || end_date || customer_id || period === 'history' || period === 'past' || period === 'all') {
             sql += ` ORDER BY o.delivery_date DESC, o.delivery_time DESC, o.id DESC`;
         } else {
             sql += ` ORDER BY o.delivery_date ASC, o.delivery_time ASC, o.id DESC`;
@@ -345,8 +353,8 @@ router.post('/', (req, res) => {
                 ]);
             }
 
-            // Descontar inventario de inmediato si fue marcado
-            if (deduct_inventory_now) {
+            // Descontar inventario solo si el control de inventario está activo
+            if (INVENTORY_CONTROL_ENABLED && deduct_inventory_now) {
                 deductOrderInventory(orderId, orderNumber);
             }
         });
@@ -376,14 +384,16 @@ router.patch('/:id/status', (req, res) => {
         }
 
         transaction(() => {
-            // Si pasa a EN_PREPARACION, LISTO o ENTREGADO y aún no se habían descontado los insumos, descontar ahora
-            if (['EN_PREPARACION', 'LISTO', 'ENTREGADO'].includes(status) && order.inventory_deducted === 0) {
-                deductOrderInventory(id, order.order_number);
-            }
+            if (INVENTORY_CONTROL_ENABLED) {
+                // Si pasa a EN_PREPARACION, LISTO o ENTREGADO y aún no se habían descontado los insumos, descontar ahora
+                if (['EN_PREPARACION', 'LISTO', 'ENTREGADO'].includes(status) && order.inventory_deducted === 0) {
+                    deductOrderInventory(id, order.order_number);
+                }
 
-            // Si se cancela y ya se habían descontado insumos, devolverlos al inventario
-            if (status === 'CANCELADO' && order.inventory_deducted === 1) {
-                restoreOrderInventory(id, order.order_number);
+                // Si se cancela y ya se habían descontado insumos, devolverlos al inventario
+                if (status === 'CANCELADO' && order.inventory_deducted === 1) {
+                    restoreOrderInventory(id, order.order_number);
+                }
             }
 
             run(`
@@ -444,8 +454,8 @@ router.delete('/:id', (req, res) => {
         }
 
         transaction(() => {
-            // Si el inventario fue descontado, reponerlo automáticamente
-            if (order.inventory_deducted === 1) {
+            // Si el control de inventario está activo y fue descontado, reponerlo automáticamente
+            if (INVENTORY_CONTROL_ENABLED && order.inventory_deducted === 1) {
                 restoreOrderInventory(id, order.order_number);
             }
 
