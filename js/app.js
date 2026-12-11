@@ -957,6 +957,13 @@ async function confirmDeleteOrder(orderId, orderNumber) {
 
     if (AppState.currentView === 'dashboard') loadDashboard();
     else if (AppState.currentView === 'orders') loadOrders();
+    else if (AppState.currentView === 'metrics') {
+      await loadMetrics(activeMetricsOptions || 'month');
+      const detModal = document.getElementById('modal-product-orders-detail');
+      if (detModal && detModal.classList.contains('open') && activeProductDetailId !== null) {
+        openProductOrdersDetailModal(activeProductDetailId, true);
+      }
+    }
     else if (AppState.currentView === 'customers') {
       renderCustomersList();
       if (activeCustomersSubTab === 'status') loadCustomerStatusReport();
@@ -3221,10 +3228,13 @@ function renderProductStatusTable() {
     const detailsHtml = details.length > 0 ? `<div style="font-size:10px; margin-top:3px; display:flex; justify-content:center; gap:6px; flex-wrap:wrap;">${details.join('')}</div>` : '';
 
     return `
-      <tr style="border-bottom:1px solid var(--cream-100); transition:background 0.15s;" onmouseover="this.style.background='var(--cream-50)'" onmouseout="this.style.background='transparent'">
+      <tr onclick="openProductOrdersDetailModal(${item.id})" title="Haz clic para ver el detalle de pedidos y estatus de ${escapeQuotes(item.name)}" style="border-bottom:1px solid var(--cream-100); transition:background 0.15s; cursor:pointer;" onmouseover="this.style.background='#f0fdfa'" onmouseout="this.style.background='transparent'">
         <td style="padding:10px 12px;">
-          <div style="font-weight:700; color:var(--cream-900); font-size:13px;">${item.name}</div>
-          <div style="font-size:11px; color:var(--cream-500);">${item.category} • ${item.orders_count} pedido(s)</div>
+          <div style="font-weight:700; color:var(--cream-900); font-size:13px; display:flex; align-items:center; gap:6px;">
+            <span>${item.name}</span>
+            <i class="ti ti-chevron-right" style="font-size:14px; color:var(--primary-600);"></i>
+          </div>
+          <div style="font-size:11px; color:var(--cream-500);">${item.category} • ${item.orders_count} pedido(s) • <span style="color:var(--primary-700); font-weight:600;">Ver detalle</span></div>
         </td>
         <td style="padding:10px 8px; text-align:center;">
           <span style="font-weight:700; font-size:12px; color:var(--primary-900); background:var(--primary-50); padding:3px 8px; border-radius:6px; border:1px solid var(--primary-200); display:inline-block;">
@@ -3271,6 +3281,203 @@ function filterProductStatusView(filter) {
     if (chip) chip.classList.toggle('active', f === filter);
   });
   renderProductStatusTable();
+}
+
+// --- Modal de Detalle de Pedidos por Producto (al hacer clic en la tabla de Finanzas) ---
+let activeProductDetailId = null;
+let activeProductDetailFilter = 'pending';
+
+function openProductOrdersDetailModal(productId, keepCurrentFilter = false) {
+  const item = (currentProductStatusList || []).find(p => String(p.id) === String(productId));
+  if (!item) {
+    UI.showToast('No se encontró el detalle de este producto en el período actual.', 'warning');
+    return;
+  }
+
+  activeProductDetailId = item.id;
+  if (!keepCurrentFilter) {
+    activeProductDetailFilter = item.pending_units > 0 ? 'pending' : 'all';
+    const searchEl = document.getElementById('prod-det-search');
+    if (searchEl) searchEl.value = '';
+  }
+
+  const periodLabel = getMetricsPeriodLabel(activeMetricsOptions);
+  const titleEl = document.getElementById('modal-prod-detail-title');
+  const subEl = document.getElementById('modal-prod-detail-subtitle');
+  if (titleEl) titleEl.innerHTML = `<i class="ti ti-package"></i> ${item.name}`;
+  if (subEl) subEl.textContent = `${item.category || 'Producto'} • Período: ${periodLabel} • ${item.orders_count} pedido(s)`;
+
+  const breakdownParts = [];
+  if (item.status_pending > 0) breakdownParts.push(`${item.status_pending} pend.`);
+  if (item.status_baking > 0) breakdownParts.push(`${item.status_baking} horno`);
+  if (item.status_ready > 0) breakdownParts.push(`${item.status_ready} listo`);
+
+  const kpisEl = document.getElementById('modal-prod-detail-kpis');
+  if (kpisEl) {
+    kpisEl.innerHTML = `
+      <div class="stat-card blue" style="padding:10px 12px;">
+        <span class="stat-label">Total Pedido</span>
+        <span class="stat-value" style="font-size:18px;">${item.total_units} ${item.yield_unit || 'und'}</span>
+        <span class="stat-sub">${item.orders_count} pedido(s)</span>
+      </div>
+      <div class="stat-card mint" style="padding:10px 12px;">
+        <span class="stat-label">Entregados</span>
+        <span class="stat-value" style="font-size:18px; color:#059669;">${item.delivered_units}</span>
+        <span class="stat-sub">${UI.formatCurrency(item.delivered_revenue || 0)}</span>
+      </div>
+      <div class="stat-card orange" style="padding:10px 12px;">
+        <span class="stat-label">Pendientes Entrega</span>
+        <span class="stat-value" style="font-size:18px; color:${item.pending_units > 0 ? '#c2410c' : '#059669'};">${item.pending_units}</span>
+        <span class="stat-sub">${breakdownParts.length > 0 ? breakdownParts.join(' • ') : 'Sin pendientes'}</span>
+      </div>
+      <div class="stat-card red" style="padding:10px 12px;">
+        <span class="stat-label">Saldo x Entregar</span>
+        <span class="stat-value" style="font-size:18px; color:${(item.pending_revenue || 0) > 0 ? '#dc2626' : '#059669'};">${UI.formatCurrency(item.pending_revenue || 0)}</span>
+        <span class="stat-sub">Total ventas: ${UI.formatCurrency(item.total_revenue || 0)}</span>
+      </div>
+    `;
+  }
+
+  const allOrders = item.orders || [];
+  const pendingCount = allOrders.filter(o => o.status !== 'ENTREGADO' && o.status !== 'CANCELADO').length;
+  const deliveredCount = allOrders.filter(o => o.status === 'ENTREGADO').length;
+
+  const chipPending = document.getElementById('prod-det-chip-pending');
+  const chipAll = document.getElementById('prod-det-chip-all');
+  const chipDelivered = document.getElementById('prod-det-chip-delivered');
+  if (chipPending) chipPending.textContent = `⏳ Pendientes (${pendingCount})`;
+  if (chipAll) chipAll.textContent = `Todos (${allOrders.length})`;
+  if (chipDelivered) chipDelivered.textContent = `✅ Entregados (${deliveredCount})`;
+
+  filterProductOrdersDetail(activeProductDetailFilter);
+  UI.openModal('modal-product-orders-detail');
+}
+
+function filterProductOrdersDetail(filter) {
+  activeProductDetailFilter = filter;
+  ['pending', 'all', 'delivered'].forEach(f => {
+    const chip = document.getElementById(`prod-det-chip-${f}`);
+    if (chip) chip.classList.toggle('active', f === filter);
+  });
+  renderProductOrdersDetailList();
+}
+
+function renderProductOrdersDetailList() {
+  const container = document.getElementById('modal-prod-detail-list');
+  if (!container) return;
+
+  const item = (currentProductStatusList || []).find(p => String(p.id) === String(activeProductDetailId));
+  if (!item) {
+    container.innerHTML = '<div style="text-align:center; padding:24px; color:var(--cream-500);">Sin datos para mostrar.</div>';
+    return;
+  }
+
+  const query = (document.getElementById('prod-det-search')?.value || '').trim().toLowerCase();
+  let list = item.orders || [];
+
+  if (activeProductDetailFilter === 'pending') {
+    list = list.filter(o => o.status !== 'ENTREGADO' && o.status !== 'CANCELADO');
+  } else if (activeProductDetailFilter === 'delivered') {
+    list = list.filter(o => o.status === 'ENTREGADO');
+  }
+
+  if (query) {
+    list = list.filter(o =>
+      (o.customer_name || '').toLowerCase().includes(query) ||
+      (o.order_number || '').toLowerCase().includes(query) ||
+      (o.notes || '').toLowerCase().includes(query)
+    );
+  }
+
+  if (list.length === 0) {
+    container.innerHTML = `
+      <div style="text-align:center; padding:28px 16px; color:var(--cream-500); background:var(--cream-50); border-radius:var(--radius-md); border:1px dashed var(--cream-300);">
+        <i class="ti ti-circle-check" style="font-size:28px; display:block; margin-bottom:6px; color:var(--primary-600);"></i>
+        No hay pedidos ${activeProductDetailFilter === 'pending' ? 'pendientes' : (activeProductDetailFilter === 'delivered' ? 'entregados' : '')} para este producto con el filtro actual.
+      </div>
+    `;
+    return;
+  }
+
+  const unitLabel = item.yield_unit || 'und';
+  container.innerHTML = list.map(o => {
+    const isPending = o.status !== 'ENTREGADO' && o.status !== 'CANCELADO';
+    const hasBalance = (o.order_balance || 0) > 0.01;
+    let nextStatusBtn = '';
+    if (o.status === 'PENDIENTE') {
+      nextStatusBtn = `
+        <button class="btn btn-secondary btn-sm" style="font-size:11px; min-height:30px;" onclick="updateOrderStatusFromProductDetail(${o.order_id}, 'EN_PREPARACION')">
+          <i class="ti ti-flame"></i> Preparar
+        </button>
+        <button class="btn btn-primary btn-sm" style="font-size:11px; min-height:30px;" onclick="updateOrderStatusFromProductDetail(${o.order_id}, 'ENTREGADO')">
+          <i class="ti ti-check"></i> Entregar
+        </button>`;
+    } else if (o.status === 'EN_PREPARACION') {
+      nextStatusBtn = `
+        <button class="btn btn-secondary btn-sm" style="font-size:11px; min-height:30px;" onclick="updateOrderStatusFromProductDetail(${o.order_id}, 'LISTO')">
+          <i class="ti ti-package"></i> Listo
+        </button>
+        <button class="btn btn-primary btn-sm" style="font-size:11px; min-height:30px;" onclick="updateOrderStatusFromProductDetail(${o.order_id}, 'ENTREGADO')">
+          <i class="ti ti-check"></i> Entregar
+        </button>`;
+    } else if (o.status === 'LISTO') {
+      nextStatusBtn = `
+        <button class="btn btn-primary btn-sm" style="font-size:11px; min-height:30px;" onclick="updateOrderStatusFromProductDetail(${o.order_id}, 'ENTREGADO')">
+          <i class="ti ti-check"></i> Marcar Entregado
+        </button>`;
+    }
+
+    return `
+      <div style="background:#fff; border:1px solid ${isPending ? '#fed7aa' : 'var(--cream-200)'}; border-left:4px solid ${isPending ? '#ea580c' : '#059669'}; border-radius:var(--radius-md); padding:10px 12px; display:flex; flex-direction:column; gap:6px;">
+        <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:8px;">
+          <div>
+            <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+              <strong style="font-size:14px; color:var(--cream-900);">${o.customer_name}</strong>
+              <span style="font-size:11px; font-weight:700; color:var(--primary-800); background:var(--primary-50); padding:2px 7px; border-radius:999px; border:1px solid var(--primary-200);">#${o.order_number}</span>
+              ${UI.getStatusBadge(o.status)}
+              ${UI.getPaymentBadge(o.payment_status)}
+            </div>
+            <div style="font-size:12px; color:var(--cream-600); margin-top:3px;">
+              📅 <strong>${UI.formatDate(o.delivery_date)}</strong>${o.delivery_time ? ` • 🕒 ${o.delivery_time}` : ''} • ${o.delivery_type === 'DOMICILIO' ? '🛵 Domicilio' : '🏠 Retiro'}${o.customer_phone ? ` • 📱 ${o.customer_phone}` : ''}
+            </div>
+          </div>
+          <div style="text-align:right;">
+            <span style="font-weight:800; font-size:13px; color:#0f766e; background:#f0fdfa; padding:3px 9px; border-radius:6px; border:1px solid #99f6e4; display:inline-block;">
+              ${o.quantity} ${unitLabel}
+            </span>
+            <div style="font-size:12px; font-weight:700; color:var(--cream-900); margin-top:2px;">${UI.formatCurrency(o.subtotal)}</div>
+            ${hasBalance ? `<div style="font-size:11px; font-weight:700; color:#dc2626;">Saldo pedido: ${UI.formatCurrency(o.order_balance)}</div>` : ''}
+          </div>
+        </div>
+        ${o.notes ? `<div style="font-size:11px; color:var(--cream-700); background:var(--cream-50); padding:4px 8px; border-radius:4px;">📝 ${o.notes}</div>` : ''}
+        <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center; padding-top:4px; border-top:1px dashed var(--cream-200);">
+          ${nextStatusBtn}
+          ${hasBalance ? `<button class="btn btn-accent btn-sm" style="font-size:11px; min-height:30px;" onclick="openPaymentModal(${o.order_id})"><i class="ti ti-cash"></i> Registrar Abono</button>` : ''}
+          <button class="btn btn-secondary btn-sm" style="font-size:11px; min-height:30px; margin-left:auto;" onclick="openTicketModal(${o.order_id})">
+            <i class="ti ti-receipt"></i> Ver Comprobante
+          </button>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+async function updateOrderStatusFromProductDetail(orderId, newStatus) {
+  try {
+    await API.updateOrderStatus(orderId, newStatus);
+    UI.showToast(`Estado actualizado a ${newStatus.replace('_', ' ')}`, 'success');
+    await loadMetrics(activeMetricsOptions || 'month');
+    if (activeProductDetailId !== null) {
+      const stillExists = (currentProductStatusList || []).some(p => String(p.id) === String(activeProductDetailId));
+      if (stillExists) {
+        openProductOrdersDetailModal(activeProductDetailId, true);
+      } else {
+        UI.closeModal('modal-product-orders-detail');
+      }
+    }
+  } catch (err) {
+    UI.showToast('Error al actualizar estado: ' + err.message, 'error');
+  }
 }
 
 function renderSalesCostChart(dailyData) {
@@ -4022,6 +4229,13 @@ async function submitPayment(e) {
 
     if (AppState.currentView === 'dashboard') loadDashboard();
     else if (AppState.currentView === 'orders') loadOrders();
+    else if (AppState.currentView === 'metrics') {
+      await loadMetrics(activeMetricsOptions || 'month');
+      const detModal = document.getElementById('modal-product-orders-detail');
+      if (detModal && detModal.classList.contains('open') && activeProductDetailId !== null) {
+        openProductOrdersDetailModal(activeProductDetailId, true);
+      }
+    }
     else if (AppState.currentView === 'customers') {
       renderCustomersList();
       if (activeCustomersSubTab === 'status') loadCustomerStatusReport();
@@ -6747,7 +6961,7 @@ async function openFinancialReportModal() {
               <td style="padding:5px 6px; text-align:center;">${p.total_units} ${p.yield_unit || 'und'}</td>
               <td style="padding:5px 6px; text-align:center; color:#059669; font-weight:700;">${p.delivered_units}</td>
               <td style="padding:5px 6px; text-align:center; color:${p.pending_units > 0 ? '#dc2626' : '#059669'}; font-weight:700;">${p.pending_units}</td>
-              <td style="padding:5px 6px; text-align:right; font-weight:600;">${UI.formatCurrency(p.total_sales || 0)}</td>
+              <td style="padding:5px 6px; text-align:right; font-weight:600;">${UI.formatCurrency(p.total_revenue || 0)}</td>
             </tr>
           `).join('')}
         </tbody>

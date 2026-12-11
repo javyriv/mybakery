@@ -1792,12 +1792,13 @@ const API = {
     const period = params.period;
     const { start_date, end_date, date } = params;
     const today = DB.today();
-    const [orders, orderItems, products, ingredients, recipes] = await Promise.all([
+    const [orders, orderItems, products, ingredients, recipes, customers] = await Promise.all([
       DB.getList('orders'),
       DB.getList('order_items'),
       DB.getList('products'),
       DB.getList('ingredients'),
-      DB.getList('recipes')
+      DB.getList('recipes'),
+      DB.getList('customers')
     ]);
 
     let filtered = orders.filter(o => o.status !== 'CANCELADO');
@@ -1875,7 +1876,30 @@ const API = {
       const qty = item.quantity;
       const subtotal = item.subtotal;
 
-      pStat._orders[ord.id] = true;
+      if (!pStat._orders[ord.id]) {
+        const cust = customers.find(c => String(c.id) === String(ord.customer_id));
+        pStat._orders[ord.id] = {
+          product_id: prod.id,
+          order_id: ord.id,
+          order_number: ord.order_number,
+          customer_id: ord.customer_id,
+          customer_name: cust ? cust.name : '—',
+          customer_phone: cust ? (cust.phone || '') : '',
+          delivery_date: ord.delivery_date || '',
+          delivery_time: ord.delivery_time || '',
+          delivery_type: ord.delivery_type || 'RETIRO',
+          status: ord.status,
+          payment_status: ord.payment_status || 'PENDIENTE',
+          order_total: parseFloat(ord.total_amount) || 0,
+          order_paid: parseFloat(ord.total_paid) || 0,
+          order_balance: Math.max(0, Math.round(((parseFloat(ord.total_amount) || 0) - (parseFloat(ord.total_paid) || 0)) * 100) / 100),
+          notes: ord.notes || '',
+          quantity: 0,
+          subtotal: 0
+        };
+      }
+      pStat._orders[ord.id].quantity += qty;
+      pStat._orders[ord.id].subtotal = Math.round((pStat._orders[ord.id].subtotal + subtotal) * 100) / 100;
       pStat.total_units += qty;
       pStat.total_revenue += subtotal;
 
@@ -1891,9 +1915,15 @@ const API = {
       }
     });
 
+    const statusOrderRank = { PENDIENTE: 1, EN_PREPARACION: 2, LISTO: 3, ENTREGADO: 4 };
     const productsOrderStatus = Object.values(productStatusMap).map(p => {
       const { _orders, ...rest } = p;
-      return { ...rest, orders_count: Object.keys(_orders).length };
+      const ordList = Object.values(_orders).sort((a, b) =>
+        ((statusOrderRank[a.status] || 5) - (statusOrderRank[b.status] || 5)) ||
+        (a.delivery_date || '').localeCompare(b.delivery_date || '') ||
+        (b.order_id - a.order_id)
+      );
+      return { ...rest, orders_count: ordList.length, orders: ordList };
     }).sort((a, b) => (b.pending_units - a.pending_units) || (b.total_units - a.total_units));
 
     // Consumo histórico de ingredientes en el período
