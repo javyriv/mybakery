@@ -1,13 +1,15 @@
 <!DOCTYPE html>
 <html lang="es">
+
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="viewport"
+    content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
   <title>Dulce Menta — Panadería & Repostería Artesanal</title>
-  
+
   <!-- Iconos para Navegador y Dispositivos Móviles (PWA / Acceso Directo) -->
   <link rel="icon" type="image/x-icon" href="favicon.ico">
   <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
@@ -22,14 +24,16 @@
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&display=swap"
+    rel="stylesheet">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@latest/tabler-icons.min.css">
-  <link rel="stylesheet" href="css/styles.css?v=2">
+  <link rel="stylesheet" href="css/styles.css?v=3">
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js"></script>
 </head>
+
 <body>
 
   <!-- HEADER -->
@@ -73,21 +77,26 @@
     </nav>
 
     <div class="header-actions">
-      <div class="user-header-pill" id="header-user-profile" style="display:none; align-items:center; gap:8px; background:var(--cream-100); border:1px solid var(--cream-300); padding:4px 10px; border-radius:var(--radius-full);">
+      <div class="user-header-pill" id="header-user-profile"
+        style="display:none; align-items:center; gap:8px; background:var(--cream-100); border:1px solid var(--cream-300); padding:4px 10px; border-radius:var(--radius-full);">
         <i class="ti ti-user-circle" style="font-size:22px; color:var(--primary-700);"></i>
         <div style="line-height:1.2;">
-          <span id="header-user-name" style="font-size:12px; font-weight:700; color:var(--cream-900); display:block;">Admin</span>
+          <span id="header-user-name"
+            style="font-size:12px; font-weight:700; color:var(--cream-900); display:block;">Admin</span>
           <span id="header-user-role" class="badge badge-mint" style="font-size:9px; padding:1px 6px;">ADMIN</span>
         </div>
-        <button class="btn btn-secondary btn-sm btn-icon" style="min-height:28px; width:28px; margin-left:4px;" title="Cerrar Sesión" onclick="logoutUser()">
+        <button class="btn btn-secondary btn-sm btn-icon" style="min-height:28px; width:28px; margin-left:4px;"
+          title="Cerrar Sesión" onclick="logoutUser()">
           <i class="ti ti-logout"></i>
         </button>
       </div>
-      <button class="header-badge-btn" id="btn-header-inv-alerts" title="Alertas de Inventario" onclick="switchView('inventory', 'ALERTS')" style="display:none;">
+      <button class="header-badge-btn" id="btn-header-inv-alerts" title="Alertas de Inventario"
+        onclick="switchView('inventory', 'ALERTS')" style="display:none;">
         <i class="ti ti-bell"></i>
         <span class="badge-dot" id="header-alert-count" style="display:none;">0</span>
       </button>
-      <button class="header-badge-btn" id="btn-header-settings" title="Configuración del Negocio & Comprobantes" onclick="openSettingsModal()">
+      <button class="header-badge-btn" id="btn-header-settings" title="Configuración del Negocio & Comprobantes"
+        onclick="openSettingsModal()">
         <i class="ti ti-settings"></i>
       </button>
       <button class="btn btn-primary btn-sm" onclick="openNewOrderModal()">
@@ -128,7 +137,8 @@
           <span class="stat-value" id="stat-month-sales">₡0</span>
           <span class="stat-sub" id="stat-month-orders">0 pedidos</span>
         </div>
-        <div class="stat-card red" style="cursor:pointer;" onclick="openCustomersStatusWithDebt()" title="Ver clientes con saldo pendiente">
+        <div class="stat-card red" style="cursor:pointer;" onclick="openCustomersStatusWithDebt()"
+          title="Ver clientes con saldo pendiente">
           <span class="stat-label">Clientes con Saldo</span>
           <span class="stat-value" id="stat-customers-debt-count">0</span>
           <span class="stat-sub">Con pagos pendientes</span>
@@ -141,11 +151,16 @@
           <div class="card-title"><i class="ti ti-bolt"></i> Acciones Rápidas</div>
         </div>
         <div style="display:grid; grid-template-columns: repeat(2, 1fr); gap: 10px;">
-          <button class="btn btn-primary" onclick="openNewOrderModal()"><i class="ti ti-calendar-plus"></i> Tomar Pedido</button>
-          <button class="btn btn-accent" onclick="switchView('production')"><i class="ti ti-calculator"></i> Proyectar Costos</button>
-          <button class="btn btn-secondary" onclick="switchView('customers', 'status')"><i class="ti ti-report-money"></i> Estatus Clientes</button>
-          <button class="btn btn-secondary" onclick="openNewCustomerModal()"><i class="ti ti-user-plus"></i> Nuevo Cliente</button>
-          <button class="btn btn-secondary" style="grid-column: span 2;" onclick="openSettingsModal()"><i class="ti ti-settings"></i> Configuración del Negocio & Comprobantes</button>
+          <button class="btn btn-primary" onclick="openNewOrderModal()"><i class="ti ti-calendar-plus"></i> Tomar
+            Pedido</button>
+          <button class="btn btn-accent" onclick="switchView('production')"><i class="ti ti-calculator"></i> Proyectar
+            Costos</button>
+          <button class="btn btn-secondary" onclick="switchView('customers', 'status')"><i
+              class="ti ti-report-money"></i> Estatus Clientes</button>
+          <button class="btn btn-secondary" onclick="openNewCustomerModal()"><i class="ti ti-user-plus"></i> Nuevo
+            Cliente</button>
+          <button class="btn btn-secondary" style="grid-column: span 2;" onclick="openSettingsModal()"><i
+              class="ti ti-settings"></i> Configuración del Negocio & Comprobantes</button>
         </div>
       </div>
 
@@ -166,7 +181,7 @@
           <span class="badge badge-mint">Escalabilidad de Insumos</span>
         </div>
         <p style="font-size:13px; color:var(--cream-700); margin-bottom:14px;">
-          Selecciona un producto y la cantidad deseada. Calcula al instante los insumos totales necesarios 
+          Selecciona un producto y la cantidad deseada. Calcula al instante los insumos totales necesarios
           y estima costo de inversión vs. precio de venta y margen.
         </p>
 
@@ -177,7 +192,8 @@
           </div>
           <div>
             <label class="form-label">Cantidad</label>
-            <input type="number" id="proj-quantity-input" class="form-control" value="10" min="1" step="1" oninput="runProductionProjection()">
+            <input type="number" id="proj-quantity-input" class="form-control" value="10" min="1" step="1"
+              oninput="runProductionProjection()">
           </div>
         </div>
 
@@ -205,7 +221,8 @@
             <div id="proj-ingredients-table" style="max-height: 250px; overflow-y: auto;"></div>
           </div>
 
-          <button id="btn-execute-production" class="btn btn-primary btn-block" onclick="executeProductionBatch()" style="display:none;">
+          <button id="btn-execute-production" class="btn btn-primary btn-block" onclick="executeProductionBatch()"
+            style="display:none;">
             <i class="ti ti-flame"></i> Ejecutar Producción / Descontar Insumos del Inventario
           </button>
         </div>
@@ -215,13 +232,16 @@
         <div class="card-header" style="flex-wrap:wrap; gap:8px;">
           <div class="card-title"><i class="ti ti-cake"></i> Catálogo de Productos & Recetas</div>
           <div style="display:flex; gap:6px; flex-wrap:wrap;">
-            <button class="btn btn-secondary btn-sm" onclick="openIngredientsCatalogModal()" title="Ver y editar precios o unidades de insumos">
+            <button class="btn btn-secondary btn-sm" onclick="openIngredientsCatalogModal()"
+              title="Ver y editar precios o unidades de insumos">
               <i class="ti ti-list-details"></i> Insumos
             </button>
-            <button class="btn btn-secondary btn-sm" onclick="openNewIngredientModal()" title="Crear un nuevo insumo para recetas">
+            <button class="btn btn-secondary btn-sm" onclick="openNewIngredientModal()"
+              title="Crear un nuevo insumo para recetas">
               <i class="ti ti-sparkles"></i> Nuevo Insumo
             </button>
-            <button class="btn btn-primary btn-sm" onclick="openNewProductModal()"><i class="ti ti-plus"></i> Nuevo Producto</button>
+            <button class="btn btn-primary btn-sm" onclick="openNewProductModal()"><i class="ti ti-plus"></i> Nuevo
+              Producto</button>
           </div>
         </div>
         <div id="products-list-container"></div>
@@ -234,9 +254,13 @@
         <div class="card-header">
           <div class="card-title"><i class="ti ti-package"></i> Inventario de Materia Prima</div>
           <div style="display:flex; gap:6px; flex-wrap:wrap;">
-            <button class="btn btn-secondary btn-sm" onclick="openInventoryHistoryModal()" title="Historial y cantidades de ingredientes consumidos"><i class="ti ti-history"></i> Histórico de Consumo</button>
-            <button class="btn btn-secondary btn-sm" onclick="openStockAdjustmentModal()"><i class="ti ti-plus"></i> Compra/Ajuste</button>
-            <button class="btn btn-primary btn-sm" onclick="openNewIngredientModal()"><i class="ti ti-sparkles"></i> Nuevo Insumo</button>
+            <button class="btn btn-secondary btn-sm" onclick="openInventoryHistoryModal()"
+              title="Historial y cantidades de ingredientes consumidos"><i class="ti ti-history"></i> Histórico de
+              Consumo</button>
+            <button class="btn btn-secondary btn-sm" onclick="openStockAdjustmentModal()"><i class="ti ti-plus"></i>
+              Compra/Ajuste</button>
+            <button class="btn btn-primary btn-sm" onclick="openNewIngredientModal()"><i class="ti ti-sparkles"></i>
+              Nuevo Insumo</button>
           </div>
         </div>
 
@@ -252,7 +276,8 @@
         </div>
 
         <div class="form-group">
-          <input type="text" id="inventory-search-input" class="form-control" placeholder="🔍 Buscar insumo..." oninput="renderInventoryList()">
+          <input type="text" id="inventory-search-input" class="form-control" placeholder="🔍 Buscar insumo..."
+            oninput="renderInventoryList()">
         </div>
         <div id="inventory-list-container"></div>
       </div>
@@ -264,8 +289,11 @@
         <div class="card-header">
           <div class="card-title"><i class="ti ti-clipboard-list"></i> Gestión de Pedidos & Agenda</div>
           <div style="display:flex; gap:8px; flex-wrap:wrap;">
-            <button class="btn btn-secondary btn-sm" onclick="switchView('metrics')" title="Ver estado de pedidos por producto en Finanzas"><i class="ti ti-chart-pie"></i> Resumen x Producto</button>
-            <button class="btn btn-primary btn-sm" onclick="openNewOrderModal()"><i class="ti ti-plus"></i> Tomar Pedido</button>
+            <button class="btn btn-secondary btn-sm" onclick="switchView('metrics')"
+              title="Ver estado de pedidos por producto en Finanzas"><i class="ti ti-chart-pie"></i> Resumen x
+              Producto</button>
+            <button class="btn btn-primary btn-sm" onclick="openNewOrderModal()"><i class="ti ti-plus"></i> Tomar
+              Pedido</button>
           </div>
         </div>
 
@@ -273,15 +301,18 @@
           <button class="tab-chip active" id="order-tab-today" onclick="filterOrdersPeriod('today')">📅 Hoy</button>
           <button class="tab-chip" id="order-tab-tomorrow" onclick="filterOrdersPeriod('tomorrow')">Mañana</button>
           <button class="tab-chip" id="order-tab-week" onclick="filterOrdersPeriod('week')">Esta Semana</button>
-          <button class="tab-chip" id="order-tab-history" onclick="filterOrdersPeriod('history')">📜 Histórico / Pasados</button>
+          <button class="tab-chip" id="order-tab-history" onclick="filterOrdersPeriod('history')">📜 Histórico /
+            Pasados</button>
           <button class="tab-chip" id="order-tab-all" onclick="filterOrdersPeriod('all')">Todos</button>
         </div>
 
         <div style="display:flex; gap:8px; margin-bottom:14px; flex-wrap:wrap; align-items:center;">
-          <select id="orders-customer-filter" class="form-control" style="max-width:220px; min-height:40px; font-size:13px;" onchange="loadOrders()">
+          <select id="orders-customer-filter" class="form-control"
+            style="max-width:220px; min-height:40px; font-size:13px;" onchange="loadOrders()">
             <option value="">👤 Cliente: Todos</option>
           </select>
-          <select id="orders-status-filter" class="form-control" style="max-width:180px; min-height:40px; font-size:13px;" onchange="loadOrders()">
+          <select id="orders-status-filter" class="form-control"
+            style="max-width:180px; min-height:40px; font-size:13px;" onchange="loadOrders()">
             <option value="">Estado: Todos</option>
             <option value="PENDIENTE">🕒 Pendiente</option>
             <option value="EN_PREPARACION">👨‍🍳 En Preparación</option>
@@ -289,18 +320,26 @@
             <option value="ENTREGADO">✅ Entregado</option>
             <option value="CANCELADO">❌ Cancelado</option>
           </select>
-          <select id="orders-payment-filter" class="form-control" style="max-width:180px; min-height:40px; font-size:13px;" onchange="loadOrders()">
+          <select id="orders-payment-filter" class="form-control"
+            style="max-width:180px; min-height:40px; font-size:13px;" onchange="loadOrders()">
             <option value="">Pago: Todos</option>
             <option value="PENDIENTE">🔴 Pendiente</option>
             <option value="ABONO_PARCIAL">🟡 Abono Parcial</option>
             <option value="PAGADO">🟢 Pagado</option>
           </select>
-          <div style="display:flex; align-items:center; gap:5px; background:var(--cream-100); padding:3px 8px; border-radius:var(--radius-sm); border:1px solid var(--cream-300); flex-wrap:wrap;">
+          <div
+            style="display:flex; align-items:center; gap:5px; background:var(--cream-100); padding:3px 8px; border-radius:var(--radius-sm); border:1px solid var(--cream-300); flex-wrap:wrap;">
             <span style="font-size:11px; font-weight:700; color:var(--cream-800);">Desde:</span>
-            <input type="date" id="orders-date-from" class="form-control" style="min-height:32px; font-size:12px; width:125px; padding:2px 6px;" onchange="applyOrdersCustomDateFilter()" title="Fecha inicial">
+            <input type="date" id="orders-date-from" class="form-control"
+              style="min-height:32px; font-size:12px; width:125px; padding:2px 6px;"
+              onchange="applyOrdersCustomDateFilter()" title="Fecha inicial">
             <span style="font-size:11px; font-weight:700; color:var(--cream-800);">Hasta:</span>
-            <input type="date" id="orders-date-to" class="form-control" style="min-height:32px; font-size:12px; width:125px; padding:2px 6px;" onchange="applyOrdersCustomDateFilter()" title="Fecha final">
-            <button class="btn btn-secondary btn-sm" id="btn-clear-order-date" onclick="clearOrdersDateFilter()" style="display:none; height:32px; padding:0 8px; font-size:11px;" title="Limpiar rango de fechas">✕</button>
+            <input type="date" id="orders-date-to" class="form-control"
+              style="min-height:32px; font-size:12px; width:125px; padding:2px 6px;"
+              onchange="applyOrdersCustomDateFilter()" title="Fecha final">
+            <button class="btn btn-secondary btn-sm" id="btn-clear-order-date" onclick="clearOrdersDateFilter()"
+              style="display:none; height:32px; padding:0 8px; font-size:11px;"
+              title="Limpiar rango de fechas">✕</button>
           </div>
         </div>
         <div id="orders-list-container"></div>
@@ -313,13 +352,16 @@
         <div class="card-header" style="flex-wrap:wrap; gap:8px;">
           <div class="card-title"><i class="ti ti-users"></i> Clientes, Asociaciones & Estados de Cuenta</div>
           <div style="display:flex; gap:6px; flex-wrap:wrap;">
-            <button class="btn btn-secondary btn-sm" onclick="openNewAssociationModal(false)" title="Registrar una nueva asociación con correo, WhatsApp y %">
+            <button class="btn btn-secondary btn-sm" onclick="openNewAssociationModal(false)"
+              title="Registrar una nueva asociación con correo, WhatsApp y %">
               <i class="ti ti-building-bank"></i> Nueva Asociación
             </button>
-            <button class="btn btn-secondary btn-sm" onclick="openAssociationPctQuickConfig()" title="Configurar el porcentaje de retribución por defecto para asociaciones">
+            <button class="btn btn-secondary btn-sm" onclick="openAssociationPctQuickConfig()"
+              title="Configurar el porcentaje de retribución por defecto para asociaciones">
               <i class="ti ti-percentage"></i> % Defecto: <strong id="cust-default-assoc-pct-label">10%</strong>
             </button>
-            <button class="btn btn-primary btn-sm" onclick="openNewCustomerModal()"><i class="ti ti-plus"></i> Nuevo Cliente</button>
+            <button class="btn btn-primary btn-sm" onclick="openNewCustomerModal()"><i class="ti ti-plus"></i> Nuevo
+              Cliente</button>
           </div>
         </div>
 
@@ -339,19 +381,27 @@
         <div id="customers-subview-directory">
           <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:12px;">
             <div class="filter-tabs" style="margin-bottom:0;">
-              <button class="tab-chip active" id="cust-dir-type-ALL" onclick="filterCustomersDirectoryType('ALL')">Todos</button>
-              <button class="tab-chip" id="cust-dir-type-VENTA_DIRECTA" onclick="filterCustomersDirectoryType('VENTA_DIRECTA')">🛍️ Venta Directa</button>
-              <button class="tab-chip" id="cust-dir-type-ASOCIACION" onclick="filterCustomersDirectoryType('ASOCIACION')">🏢 Asociación</button>
+              <button class="tab-chip active" id="cust-dir-type-ALL"
+                onclick="filterCustomersDirectoryType('ALL')">Todos</button>
+              <button class="tab-chip" id="cust-dir-type-VENTA_DIRECTA"
+                onclick="filterCustomersDirectoryType('VENTA_DIRECTA')">🛍️ Venta Directa</button>
+              <button class="tab-chip" id="cust-dir-type-ASOCIACION"
+                onclick="filterCustomersDirectoryType('ASOCIACION')">🏢 Asociación</button>
             </div>
-            <input type="text" id="customers-search-input" class="form-control" style="flex:1; min-width:200px; min-height:38px; font-size:13px;" placeholder="🔍 Buscar por nombre, teléfono o asociación..." oninput="renderCustomersList()">
+            <input type="text" id="customers-search-input" class="form-control"
+              style="flex:1; min-width:200px; min-height:38px; font-size:13px;"
+              placeholder="🔍 Buscar por nombre, teléfono o asociación..." oninput="renderCustomersList()">
           </div>
           <div id="customers-list-container"></div>
         </div>
 
         <!-- SUB-VISTA 2: GESTIÓN DE ASOCIACIONES -->
         <div id="customers-subview-associations" style="display:none;">
-          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; justify-content:space-between; margin-bottom:12px;">
-            <input type="text" id="associations-search-input" class="form-control" style="flex:1; min-width:200px; min-height:38px; font-size:13px;" placeholder="🔍 Buscar asociación por nombre, contacto o correo..." oninput="renderAssociationsList()">
+          <div
+            style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; justify-content:space-between; margin-bottom:12px;">
+            <input type="text" id="associations-search-input" class="form-control"
+              style="flex:1; min-width:200px; min-height:38px; font-size:13px;"
+              placeholder="🔍 Buscar asociación por nombre, contacto o correo..." oninput="renderAssociationsList()">
             <button class="btn btn-primary btn-sm" onclick="openNewAssociationModal(false)" style="min-height:38px;">
               <i class="ti ti-plus"></i> Agregar Asociación
             </button>
@@ -364,28 +414,36 @@
           <!-- Selector de cliente, asociación, clasificación y filtro rápido de deuda -->
           <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end; margin-bottom:12px;">
             <div style="flex:1; min-width:190px;">
-              <label class="form-label" style="font-size:12px; margin-bottom:4px;"><i class="ti ti-user-search"></i> Seleccionar Cliente</label>
-              <select id="cust-status-customer-select" class="form-control" style="min-height:40px; font-size:13px;" onchange="onStatusCustomerSelectChange()">
+              <label class="form-label" style="font-size:12px; margin-bottom:4px;"><i class="ti ti-user-search"></i>
+                Seleccionar Cliente</label>
+              <select id="cust-status-customer-select" class="form-control" style="min-height:40px; font-size:13px;"
+                onchange="onStatusCustomerSelectChange()">
                 <option value="">📊 Todos los Clientes (Resumen General)</option>
               </select>
             </div>
             <div style="flex:1; min-width:190px;">
-              <label class="form-label" style="font-size:12px; margin-bottom:4px;"><i class="ti ti-building-bank"></i> Estado de Cuenta de Asociación</label>
-              <select id="cust-status-association-filter" class="form-control" style="min-height:40px; font-size:13px;" onchange="onStatusAssociationSelectChange()">
+              <label class="form-label" style="font-size:12px; margin-bottom:4px;"><i class="ti ti-building-bank"></i>
+                Estado de Cuenta de Asociación</label>
+              <select id="cust-status-association-filter" class="form-control" style="min-height:40px; font-size:13px;"
+                onchange="onStatusAssociationSelectChange()">
                 <option value="all">🏢 Todas las Asociaciones</option>
               </select>
             </div>
             <div style="min-width:160px;">
-              <label class="form-label" style="font-size:12px; margin-bottom:4px;"><i class="ti ti-building"></i> Clasificación</label>
-              <select id="cust-status-type-filter" class="form-control" style="min-height:40px; font-size:13px;" onchange="loadCustomerStatusReport()">
+              <label class="form-label" style="font-size:12px; margin-bottom:4px;"><i class="ti ti-building"></i>
+                Clasificación</label>
+              <select id="cust-status-type-filter" class="form-control" style="min-height:40px; font-size:13px;"
+                onchange="loadCustomerStatusReport()">
                 <option value="all">Todas</option>
                 <option value="VENTA_DIRECTA">🛍️ Venta Directa</option>
                 <option value="ASOCIACION">🏢 Asociación</option>
               </select>
             </div>
             <div style="min-width:160px;">
-              <label class="form-label" style="font-size:12px; margin-bottom:4px;"><i class="ti ti-filter"></i> Estatus de Saldo</label>
-              <select id="cust-status-debt-filter" class="form-control" style="min-height:40px; font-size:13px;" onchange="loadCustomerStatusReport()">
+              <label class="form-label" style="font-size:12px; margin-bottom:4px;"><i class="ti ti-filter"></i> Estatus
+                de Saldo</label>
+              <select id="cust-status-debt-filter" class="form-control" style="min-height:40px; font-size:13px;"
+                onchange="loadCustomerStatusReport()">
                 <option value="all">Todos</option>
                 <option value="with_debt">🔴 Con Saldo Pendiente</option>
                 <option value="paid">🟢 Al Día / Pagados</option>
@@ -395,37 +453,52 @@
 
           <!-- Filtros rápidos de período -->
           <div class="filter-tabs" style="margin-bottom:10px;">
-            <button class="tab-chip" id="cust-status-period-today" onclick="filterCustomerStatusPeriod('today')">Hoy</button>
-            <button class="tab-chip" id="cust-status-period-week" onclick="filterCustomerStatusPeriod('week')">7 Días</button>
-            <button class="tab-chip active" id="cust-status-period-month" onclick="filterCustomerStatusPeriod('month')">Este Mes</button>
-            <button class="tab-chip" id="cust-status-period-prev_month" onclick="filterCustomerStatusPeriod('prev_month')">Mes Anterior</button>
-            <button class="tab-chip" id="cust-status-period-all" onclick="filterCustomerStatusPeriod('all')">Histórico Total</button>
+            <button class="tab-chip" id="cust-status-period-today"
+              onclick="filterCustomerStatusPeriod('today')">Hoy</button>
+            <button class="tab-chip" id="cust-status-period-week" onclick="filterCustomerStatusPeriod('week')">7
+              Días</button>
+            <button class="tab-chip active" id="cust-status-period-month"
+              onclick="filterCustomerStatusPeriod('month')">Este Mes</button>
+            <button class="tab-chip" id="cust-status-period-prev_month"
+              onclick="filterCustomerStatusPeriod('prev_month')">Mes Anterior</button>
+            <button class="tab-chip" id="cust-status-period-all" onclick="filterCustomerStatusPeriod('all')">Histórico
+              Total</button>
           </div>
 
           <!-- Barra de Mes Determinado y Rango Desde/Hasta -->
-          <div style="background:var(--cream-100); border:1px solid var(--cream-200); border-radius:var(--radius-md); padding:10px 14px; margin-bottom:16px; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px;">
+          <div
+            style="background:var(--cream-100); border:1px solid var(--cream-200); border-radius:var(--radius-md); padding:10px 14px; margin-bottom:16px; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px;">
             <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-              <span style="font-size:12px; font-weight:700; color:var(--primary-900); display:flex; align-items:center; gap:5px;">
+              <span
+                style="font-size:12px; font-weight:700; color:var(--primary-900); display:flex; align-items:center; gap:5px;">
                 <i class="ti ti-calendar-event"></i> Rango de Fechas:
               </span>
               <div style="display:flex; align-items:center; gap:5px;">
                 <label style="font-size:11px; color:var(--cream-700); font-weight:600;">Desde:</label>
-                <input type="date" id="cust-status-date-from" class="form-control" style="font-size:12px; padding:4px 8px; min-height:34px; width:135px;">
+                <input type="date" id="cust-status-date-from" class="form-control"
+                  style="font-size:12px; padding:4px 8px; min-height:34px; width:135px;">
               </div>
               <div style="display:flex; align-items:center; gap:5px;">
                 <label style="font-size:11px; color:var(--cream-700); font-weight:600;">Hasta:</label>
-                <input type="date" id="cust-status-date-to" class="form-control" style="font-size:12px; padding:4px 8px; min-height:34px; width:135px;">
+                <input type="date" id="cust-status-date-to" class="form-control"
+                  style="font-size:12px; padding:4px 8px; min-height:34px; width:135px;">
               </div>
-              <button class="btn btn-primary btn-sm" onclick="applyCustomerStatusCustomRange()" style="min-height:34px; padding:0 12px; font-size:12px;">
+              <button class="btn btn-primary btn-sm" onclick="applyCustomerStatusCustomRange()"
+                style="min-height:34px; padding:0 12px; font-size:12px;">
                 <i class="ti ti-search"></i> Consultar
               </button>
-              <button class="btn btn-secondary btn-sm" id="btn-clear-cust-status-range" onclick="clearCustomerStatusCustomRange()" style="display:none; min-height:34px; padding:0 10px; font-size:12px;">
+              <button class="btn btn-secondary btn-sm" id="btn-clear-cust-status-range"
+                onclick="clearCustomerStatusCustomRange()"
+                style="display:none; min-height:34px; padding:0 10px; font-size:12px;">
                 ✕ Limpiar
               </button>
             </div>
             <div style="display:flex; align-items:center; gap:6px;">
-              <label style="font-size:11px; color:var(--cream-700); font-weight:600;"><i class="ti ti-calendar-month"></i> Mes específico:</label>
-              <input type="month" id="cust-status-month-picker" class="form-control" style="font-size:12px; padding:4px 8px; min-height:34px; width:145px;" onchange="filterCustomerStatusByMonth(this.value)" title="Consultar todo un mes">
+              <label style="font-size:11px; color:var(--cream-700); font-weight:600;"><i
+                  class="ti ti-calendar-month"></i> Mes específico:</label>
+              <input type="month" id="cust-status-month-picker" class="form-control"
+                style="font-size:12px; padding:4px 8px; min-height:34px; width:145px;"
+                onchange="filterCustomerStatusByMonth(this.value)" title="Consultar todo un mes">
             </div>
           </div>
 
@@ -443,42 +516,56 @@
         <div class="card-header" style="flex-wrap:wrap; gap:10px;">
           <div class="card-title"><i class="ti ti-chart-bar"></i> Rendimiento Financiero</div>
           <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-            <button class="btn btn-secondary btn-sm" onclick="openInventoryHistoryModal()" title="Consultar histórico de ingredientes y recetas consumidas">
+            <button class="btn btn-secondary btn-sm" onclick="openInventoryHistoryModal()"
+              title="Consultar histórico de ingredientes y recetas consumidas">
               <i class="ti ti-history"></i> Histórico Insumos
             </button>
             <div class="filter-tabs" style="margin-bottom:0;">
               <button class="tab-chip" id="metrics-tab-today" onclick="filterMetricsPeriod('today')">Hoy</button>
               <button class="tab-chip" id="metrics-tab-week" onclick="filterMetricsPeriod('week')">7 Días</button>
-              <button class="tab-chip active" id="metrics-tab-month" onclick="filterMetricsPeriod('month')">Este Mes</button>
+              <button class="tab-chip active" id="metrics-tab-month" onclick="filterMetricsPeriod('month')">Este
+                Mes</button>
               <button class="tab-chip" id="metrics-tab-all" onclick="filterMetricsPeriod('all')">Histórico</button>
             </div>
           </div>
         </div>
 
         <!-- BARRA DE FILTRADO POR RANGO DE FECHAS / MES ESPECÍFICO -->
-        <div style="background:var(--cream-100); border:1px solid var(--cream-200); border-radius:var(--radius-md); padding:10px 14px; margin-bottom:16px; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px;">
+        <div
+          style="background:var(--cream-100); border:1px solid var(--cream-200); border-radius:var(--radius-md); padding:10px 14px; margin-bottom:16px; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px;">
           <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-            <span style="font-size:12px; font-weight:700; color:var(--primary-900); display:flex; align-items:center; gap:5px;">
+            <span
+              style="font-size:12px; font-weight:700; color:var(--primary-900); display:flex; align-items:center; gap:5px;">
               <i class="ti ti-calendar-event"></i> Consultar por Rango o Fecha:
             </span>
             <div style="display:flex; align-items:center; gap:5px;">
               <label style="font-size:11px; color:var(--cream-700); font-weight:600;">Desde:</label>
-              <input type="date" id="metrics-date-from" class="form-control" style="font-size:12px; padding:4px 8px; min-height:34px; width:135px;" onchange="handleMetricsCustomDateChange()">
+              <input type="date" id="metrics-date-from" class="form-control"
+                style="font-size:12px; padding:4px 8px; min-height:34px; width:135px;"
+                onchange="handleMetricsCustomDateChange()">
             </div>
             <div style="display:flex; align-items:center; gap:5px;">
               <label style="font-size:11px; color:var(--cream-700); font-weight:600;">Hasta:</label>
-              <input type="date" id="metrics-date-to" class="form-control" style="font-size:12px; padding:4px 8px; min-height:34px; width:135px;" onchange="handleMetricsCustomDateChange()">
+              <input type="date" id="metrics-date-to" class="form-control"
+                style="font-size:12px; padding:4px 8px; min-height:34px; width:135px;"
+                onchange="handleMetricsCustomDateChange()">
             </div>
-            <button class="btn btn-primary btn-sm" onclick="applyMetricsCustomRange()" style="min-height:34px; padding:0 12px; font-size:12px;">
+            <button class="btn btn-primary btn-sm" onclick="applyMetricsCustomRange()"
+              style="min-height:34px; padding:0 12px; font-size:12px;">
               <i class="ti ti-search"></i> Consultar
             </button>
-            <button class="btn btn-secondary btn-sm" id="btn-clear-metrics-range" onclick="clearMetricsCustomRange()" style="display:none; min-height:34px; padding:0 10px; font-size:12px;" title="Volver a los períodos predeterminados">
+            <button class="btn btn-secondary btn-sm" id="btn-clear-metrics-range" onclick="clearMetricsCustomRange()"
+              style="display:none; min-height:34px; padding:0 10px; font-size:12px;"
+              title="Volver a los períodos predeterminados">
               ✕ Limpiar
             </button>
           </div>
           <div style="display:flex; align-items:center; gap:6px;">
-            <label style="font-size:11px; color:var(--cream-700); font-weight:600;"><i class="ti ti-calendar-month"></i> Mes determinado:</label>
-            <input type="month" id="metrics-month-picker" class="form-control" style="font-size:12px; padding:4px 8px; min-height:34px; width:140px;" onchange="filterMetricsByMonth(this.value)" title="Consultar un mes completo de inicio a fin">
+            <label style="font-size:11px; color:var(--cream-700); font-weight:600;"><i class="ti ti-calendar-month"></i>
+              Mes determinado:</label>
+            <input type="month" id="metrics-month-picker" class="form-control"
+              style="font-size:12px; padding:4px 8px; min-height:34px; width:140px;"
+              onchange="filterMetricsByMonth(this.value)" title="Consultar un mes completo de inicio a fin">
           </div>
         </div>
 
@@ -505,7 +592,8 @@
           </div>
         </div>
 
-        <div style="background:#fff; border-radius:var(--radius-md); padding:16px; border:1px solid var(--cream-200); margin-bottom:16px;">
+        <div
+          style="background:#fff; border-radius:var(--radius-md); padding:16px; border:1px solid var(--cream-200); margin-bottom:16px;">
           <h4 style="font-size:14px; font-weight:700; color:var(--cream-800); margin-bottom:12px;">
             <i class="ti ti-chart-line"></i> Ventas vs. Costo de Materia Prima
           </h4>
@@ -514,7 +602,8 @@
           </div>
         </div>
 
-        <div style="background:#fff; border-radius:var(--radius-md); padding:16px; border:1px solid var(--cream-200); margin-bottom:16px;">
+        <div
+          style="background:#fff; border-radius:var(--radius-md); padding:16px; border:1px solid var(--cream-200); margin-bottom:16px;">
           <h4 style="font-size:14px; font-weight:700; color:var(--cream-800); margin-bottom:12px;">
             <i class="ti ti-award"></i> Productos Más Vendidos
           </h4>
@@ -523,26 +612,33 @@
 
         <!-- TABLA: ESTADO DE PEDIDOS POR PRODUCTO (ENTREGADOS VS PENDIENTES) -->
         <div style="background:#fff; border-radius:var(--radius-md); padding:16px; border:1px solid var(--cream-200);">
-          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
+          <div
+            style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
             <div>
-              <h4 style="font-size:15px; font-weight:700; color:var(--cream-800); margin:0; display:flex; align-items:center; gap:6px;">
-                <i class="ti ti-layout-kanban" style="color:var(--primary-600); font-size:18px;"></i> Estado de Pedidos por Producto
+              <h4
+                style="font-size:15px; font-weight:700; color:var(--cream-800); margin:0; display:flex; align-items:center; gap:6px;">
+                <i class="ti ti-layout-kanban" style="color:var(--primary-600); font-size:18px;"></i> Estado de Pedidos
+                por Producto
               </h4>
               <p style="font-size:12px; color:var(--cream-600); margin:2px 0 0 0;">
                 Resumen de unidades entregadas vs. pendientes de entrega por receta o producto
               </p>
             </div>
             <div class="filter-tabs" style="margin-bottom:0;">
-              <button class="tab-chip active" id="prod-status-chip-all" onclick="filterProductStatusView('all')">Todos</button>
-              <button class="tab-chip" id="prod-status-chip-pending" onclick="filterProductStatusView('pending')">🕒 Con Pendientes</button>
-              <button class="tab-chip" id="prod-status-chip-delivered" onclick="filterProductStatusView('delivered')">✅ Completados</button>
+              <button class="tab-chip active" id="prod-status-chip-all"
+                onclick="filterProductStatusView('all')">Todos</button>
+              <button class="tab-chip" id="prod-status-chip-pending" onclick="filterProductStatusView('pending')">🕒 Con
+                Pendientes</button>
+              <button class="tab-chip" id="prod-status-chip-delivered" onclick="filterProductStatusView('delivered')">✅
+                Completados</button>
             </div>
           </div>
 
           <div style="overflow-x:auto;">
             <table style="width:100%; border-collapse:collapse; min-width:620px; font-size:13px;">
               <thead>
-                <tr style="border-bottom:2px solid var(--cream-200); background:var(--cream-50); color:var(--cream-800); text-transform:uppercase; font-size:11px; letter-spacing:0.5px;">
+                <tr
+                  style="border-bottom:2px solid var(--cream-200); background:var(--cream-50); color:var(--cream-800); text-transform:uppercase; font-size:11px; letter-spacing:0.5px;">
                   <th style="padding:10px 12px; text-align:left;">Producto</th>
                   <th style="padding:10px 8px; text-align:center;">Total Pedido</th>
                   <th style="padding:10px 8px; text-align:center;">Entregados</th>
@@ -559,24 +655,31 @@
         </div>
 
         <!-- TABLA: CANTIDADES DE INGREDIENTES USADOS EN EL PERÍODO -->
-        <div style="background:#fff; border-radius:var(--radius-md); padding:16px; border:1px solid var(--cream-200); margin-top:16px;">
-          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
+        <div
+          style="background:#fff; border-radius:var(--radius-md); padding:16px; border:1px solid var(--cream-200); margin-top:16px;">
+          <div
+            style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
             <div>
-              <h4 style="font-size:15px; font-weight:700; color:var(--cream-800); margin:0; display:flex; align-items:center; gap:6px;">
-                <i class="ti ti-tools-kitchen-2" style="color:var(--primary-600); font-size:18px;"></i> Cantidades de Ingredientes Usados
+              <h4
+                style="font-size:15px; font-weight:700; color:var(--cream-800); margin:0; display:flex; align-items:center; gap:6px;">
+                <i class="ti ti-tools-kitchen-2" style="color:var(--primary-600); font-size:18px;"></i> Cantidades de
+                Ingredientes Usados
               </h4>
               <p style="font-size:12px; color:var(--cream-600); margin:2px 0 0 0;">
                 Materia prima y cantidades exactas utilizadas en los pedidos del período seleccionado
               </p>
             </div>
             <div style="display:flex; gap:8px; align-items:center;">
-              <input type="text" id="metrics-ingredient-search" class="form-control" placeholder="🔍 Buscar insumo o receta..." style="max-width:210px; min-height:36px; font-size:12px;" oninput="renderMetricsIngredientsTable(); renderMetricsRecipesTable();">
+              <input type="text" id="metrics-ingredient-search" class="form-control"
+                placeholder="🔍 Buscar insumo o receta..." style="max-width:210px; min-height:36px; font-size:12px;"
+                oninput="renderMetricsIngredientsTable(); renderMetricsRecipesTable();">
             </div>
           </div>
 
           <!-- TABS DE VISTA: CONSOLIDADO VS POR RECETAS VENDIDAS -->
           <div class="filter-tabs" style="margin-bottom:12px;">
-            <button class="tab-chip active" id="metrics-tab-ing-global" onclick="switchMetricsIngredientsView('global')">
+            <button class="tab-chip active" id="metrics-tab-ing-global"
+              onclick="switchMetricsIngredientsView('global')">
               <i class="ti ti-list"></i> Consolidado Global de Insumos
             </button>
             <button class="tab-chip" id="metrics-tab-ing-recipes" onclick="switchMetricsIngredientsView('recipes')">
@@ -588,7 +691,8 @@
           <div id="metrics-ingredients-consolidated-container" style="overflow-x:auto;">
             <table style="width:100%; border-collapse:collapse; min-width:620px; font-size:13px;">
               <thead>
-                <tr style="border-bottom:2px solid var(--cream-200); background:var(--cream-50); color:var(--cream-800); text-transform:uppercase; font-size:11px; letter-spacing:0.5px;">
+                <tr
+                  style="border-bottom:2px solid var(--cream-200); background:var(--cream-50); color:var(--cream-800); text-transform:uppercase; font-size:11px; letter-spacing:0.5px;">
                   <th style="padding:10px 12px; text-align:left;">Ingrediente / Insumo</th>
                   <th style="padding:10px 8px; text-align:left;">Categoría</th>
                   <th style="padding:10px 8px; text-align:center;">Cantidad Total Usada</th>
@@ -601,9 +705,12 @@
                 <!-- Se llena dinámicamente -->
               </tbody>
               <tfoot>
-                <tr style="border-top:2px solid var(--cream-300); background:var(--cream-50); font-weight:700; font-size:13px;">
-                  <td colspan="4" style="padding:10px 12px; text-align:right; color:var(--cream-900);">Total Materia Prima Invertida:</td>
-                  <td id="metrics-ingredients-total-cost" style="padding:10px 12px; text-align:right; color:var(--primary-800);">₡0</td>
+                <tr
+                  style="border-top:2px solid var(--cream-300); background:var(--cream-50); font-weight:700; font-size:13px;">
+                  <td colspan="4" style="padding:10px 12px; text-align:right; color:var(--cream-900);">Total Materia
+                    Prima Invertida:</td>
+                  <td id="metrics-ingredients-total-cost"
+                    style="padding:10px 12px; text-align:right; color:var(--primary-800);">₡0</td>
                   <td></td>
                 </tr>
               </tfoot>
@@ -639,13 +746,16 @@
         <div class="card-header" style="flex-wrap:wrap; gap:8px;">
           <div class="card-title"><i class="ti ti-file-invoice"></i> Facturación & Consecutivos</div>
           <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
-            <button class="btn btn-secondary btn-sm" onclick="openInvoiceConsecutiveConfig()" title="Configurar prefijo y siguiente número consecutivo">
+            <button class="btn btn-secondary btn-sm" onclick="openInvoiceConsecutiveConfig()"
+              title="Configurar prefijo y siguiente número consecutivo">
               <i class="ti ti-hash"></i> Siguiente: <strong id="inv-next-number-badge">FAC-2026-0001</strong>
             </button>
-            <button class="btn btn-accent btn-sm" onclick="openNewInvoiceModal('ASOCIACION')" title="Facturar pedidos de una Asociación">
+            <button class="btn btn-accent btn-sm" onclick="openNewInvoiceModal('ASOCIACION')"
+              title="Facturar pedidos de una Asociación">
               <i class="ti ti-building-bank"></i> Facturar Asociación
             </button>
-            <button class="btn btn-primary btn-sm" onclick="openNewInvoiceModal('CLIENTE')" title="Facturar pedidos de un Cliente">
+            <button class="btn btn-primary btn-sm" onclick="openNewInvoiceModal('CLIENTE')"
+              title="Facturar pedidos de un Cliente">
               <i class="ti ti-plus"></i> Nueva Factura
             </button>
           </div>
@@ -679,32 +789,43 @@
         <div class="filter-tabs" style="margin-bottom:10px;">
           <button class="tab-chip" id="inv-period-today" onclick="filterInvoicesPeriod('today')">Hoy</button>
           <button class="tab-chip" id="inv-period-week" onclick="filterInvoicesPeriod('week')">7 Días</button>
-          <button class="tab-chip active" id="inv-period-month" onclick="filterInvoicesPeriod('month')">Este Mes</button>
+          <button class="tab-chip active" id="inv-period-month" onclick="filterInvoicesPeriod('month')">Este
+            Mes</button>
           <button class="tab-chip" id="inv-period-all" onclick="filterInvoicesPeriod('all')">Histórico Total</button>
         </div>
 
         <!-- Barra de filtros avanzados -->
         <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:14px;">
-          <select id="inv-type-filter" class="form-control" style="max-width:190px; min-height:38px; font-size:13px;" onchange="loadInvoices()">
+          <select id="inv-type-filter" class="form-control" style="max-width:190px; min-height:38px; font-size:13px;"
+            onchange="loadInvoices()">
             <option value="all">Tipo: Todos</option>
             <option value="CLIENTE">🛍️ Cliente / Venta Directa</option>
             <option value="ASOCIACION">🏢 Asociación</option>
           </select>
-          <select id="inv-status-filter" class="form-control" style="max-width:170px; min-height:38px; font-size:13px;" onchange="loadInvoices()">
+          <select id="inv-status-filter" class="form-control" style="max-width:170px; min-height:38px; font-size:13px;"
+            onchange="loadInvoices()">
             <option value="all">Cobro: Todos</option>
             <option value="PENDIENTE">🔴 Pendiente</option>
             <option value="ABONO_PARCIAL">🟡 Abono Parcial</option>
             <option value="PAGADA">🟢 Pagada</option>
             <option value="ANULADA">⛔ Anulada</option>
           </select>
-          <div style="display:flex; align-items:center; gap:5px; background:var(--cream-100); padding:3px 8px; border-radius:var(--radius-sm); border:1px solid var(--cream-300); flex-wrap:wrap;">
+          <div
+            style="display:flex; align-items:center; gap:5px; background:var(--cream-100); padding:3px 8px; border-radius:var(--radius-sm); border:1px solid var(--cream-300); flex-wrap:wrap;">
             <span style="font-size:11px; font-weight:700; color:var(--cream-800);">Desde:</span>
-            <input type="date" id="inv-date-from" class="form-control" style="min-height:30px; font-size:12px; width:125px; padding:2px 6px;" onchange="applyInvoicesCustomRange()">
+            <input type="date" id="inv-date-from" class="form-control"
+              style="min-height:30px; font-size:12px; width:125px; padding:2px 6px;"
+              onchange="applyInvoicesCustomRange()">
             <span style="font-size:11px; font-weight:700; color:var(--cream-800);">Hasta:</span>
-            <input type="date" id="inv-date-to" class="form-control" style="min-height:30px; font-size:12px; width:125px; padding:2px 6px;" onchange="applyInvoicesCustomRange()">
-            <button class="btn btn-secondary btn-sm" id="btn-clear-inv-date" onclick="clearInvoicesCustomRange()" style="display:none; min-height:30px; padding:0 8px; font-size:11px;">✕</button>
+            <input type="date" id="inv-date-to" class="form-control"
+              style="min-height:30px; font-size:12px; width:125px; padding:2px 6px;"
+              onchange="applyInvoicesCustomRange()">
+            <button class="btn btn-secondary btn-sm" id="btn-clear-inv-date" onclick="clearInvoicesCustomRange()"
+              style="display:none; min-height:30px; padding:0 8px; font-size:11px;">✕</button>
           </div>
-          <input type="text" id="inv-search-input" class="form-control" style="flex:1; min-width:180px; min-height:38px; font-size:13px;" placeholder="🔍 Buscar consecutivo, cliente o asociación..." oninput="loadInvoices()">
+          <input type="text" id="inv-search-input" class="form-control"
+            style="flex:1; min-width:180px; min-height:38px; font-size:13px;"
+            placeholder="🔍 Buscar consecutivo, cliente o asociación..." oninput="loadInvoices()">
         </div>
 
         <div id="invoices-list-container"></div>
@@ -752,7 +873,8 @@
           <label class="form-label">Cliente *</label>
           <div style="display:flex; gap:8px;">
             <select id="order-customer-select" class="form-control" required></select>
-            <button type="button" class="btn btn-secondary btn-icon" title="Crear Cliente Rápido" onclick="openNewCustomerModal(true)">
+            <button type="button" class="btn btn-secondary btn-icon" title="Crear Cliente Rápido"
+              onclick="openNewCustomerModal(true)">
               <i class="ti ti-user-plus"></i>
             </button>
           </div>
@@ -804,7 +926,8 @@
           <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px;">
             <div>
               <label class="form-label">Monto de Abono</label>
-              <input type="number" id="order-initial-pay-amount" class="form-control" placeholder="0" min="0" step="any">
+              <input type="number" id="order-initial-pay-amount" class="form-control" placeholder="0" min="0"
+                step="any">
             </div>
             <div>
               <label class="form-label">Método</label>
@@ -818,7 +941,8 @@
         </div>
 
         <div class="form-group" style="display:none; align-items:center; gap:8px;">
-          <input type="checkbox" id="order-deduct-inventory" style="width:18px; height:18px; accent-color:var(--primary-600);">
+          <input type="checkbox" id="order-deduct-inventory"
+            style="width:18px; height:18px; accent-color:var(--primary-600);">
           <label for="order-deduct-inventory" style="font-size:13px; cursor:pointer;">
             Descontar insumos del inventario de inmediato
           </label>
@@ -895,8 +1019,10 @@
       <form id="form-edit-order" onsubmit="submitEditOrder(event)">
         <input type="hidden" id="edit-order-id">
         <div style="background:var(--cream-100); border-radius:var(--radius-md); padding:12px; margin-bottom:14px;">
-          <div style="font-weight:700; font-size:14px; color:var(--primary-900);" id="edit-order-header-info">Pedido: #PED-2026-0001</div>
-          <div style="font-size:13px; color:var(--cream-700); margin-top:2px;" id="edit-order-customer-info">Cliente: Nombre</div>
+          <div style="font-weight:700; font-size:14px; color:var(--primary-900);" id="edit-order-header-info">Pedido:
+            #PED-2026-0001</div>
+          <div style="font-size:13px; color:var(--cream-700); margin-top:2px;" id="edit-order-customer-info">Cliente:
+            Nombre</div>
         </div>
 
         <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px;">
@@ -950,7 +1076,8 @@
       <form id="form-stock-adjust" onsubmit="submitStockAdjustment(event)">
         <div class="form-group">
           <label class="form-label">Insumo *</label>
-          <select id="adj-ingredient-select" class="form-control" required onchange="onAdjustIngredientChange()"></select>
+          <select id="adj-ingredient-select" class="form-control" required
+            onchange="onAdjustIngredientChange()"></select>
         </div>
 
         <div class="form-group">
@@ -994,7 +1121,8 @@
   <div id="modal-new-ingredient" class="modal-overlay" style="z-index: 160;">
     <div class="modal-sheet">
       <div class="modal-header">
-        <div class="modal-title" id="modal-ingredient-title"><i class="ti ti-sparkles"></i> Nuevo Insumo de Materia Prima</div>
+        <div class="modal-title" id="modal-ingredient-title"><i class="ti ti-sparkles"></i> Nuevo Insumo de Materia
+          Prima</div>
         <button class="btn-close-modal" onclick="closeModal('modal-new-ingredient')">&times;</button>
       </div>
       <form id="form-new-ingredient" onsubmit="submitNewIngredient(event)">
@@ -1068,7 +1196,8 @@
         <input type="hidden" id="prod-edit-id">
         <div class="form-group">
           <label class="form-label">Nombre del Producto Final *</label>
-          <input type="text" id="prod-name-input" class="form-control" required placeholder="Ej: Queque Personal de Chocolate">
+          <input type="text" id="prod-name-input" class="form-control" required
+            placeholder="Ej: Queque Personal de Chocolate">
         </div>
 
         <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px;">
@@ -1084,25 +1213,30 @@
           </div>
           <div class="form-group">
             <label class="form-label">Precio de Venta Sugerido (por unidad) *</label>
-            <input type="number" id="prod-price-input" class="form-control" required step="any" placeholder="₡0" oninput="updateRecipeCostPreview()">
+            <input type="number" id="prod-price-input" class="form-control" required step="any" placeholder="₡0"
+              oninput="updateRecipeCostPreview()">
           </div>
         </div>
 
         <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px;">
           <div class="form-group">
             <label class="form-label">Rendimiento Base (Unidades) *</label>
-            <input type="number" id="prod-yield-qty-input" class="form-control" value="1" min="0.1" step="any" oninput="updateBatchWeightPreview(); updateRecipeCostPreview();">
+            <input type="number" id="prod-yield-qty-input" class="form-control" value="1" min="0.1" step="any"
+              oninput="updateBatchWeightPreview(); updateRecipeCostPreview();">
           </div>
           <div class="form-group">
             <label class="form-label">Tipo de Unidad *</label>
-            <input type="text" id="prod-yield-unit-input" class="form-control" value="unidad" placeholder="unidad, piezas, galletas..." oninput="updateBatchWeightPreview(); updateRecipeCostPreview();">
+            <input type="text" id="prod-yield-unit-input" class="form-control" value="unidad"
+              placeholder="unidad, piezas, galletas..."
+              oninput="updateBatchWeightPreview(); updateRecipeCostPreview();">
           </div>
         </div>
 
         <div style="display:grid; grid-template-columns: 1fr 110px; gap:10px;">
           <div class="form-group">
             <label class="form-label">Peso Neto Crudo / Sin Hornear (por unidad)</label>
-            <input type="number" id="prod-raw-weight-input" class="form-control" placeholder="Ej: 80" step="any" min="0" oninput="updateBatchWeightPreview()">
+            <input type="number" id="prod-raw-weight-input" class="form-control" placeholder="Ej: 80" step="any" min="0"
+              oninput="updateBatchWeightPreview()">
           </div>
           <div class="form-group">
             <label class="form-label">Unidad Peso</label>
@@ -1115,8 +1249,10 @@
           </div>
         </div>
 
-        <div id="prod-batch-weight-preview" style="font-size:12px; font-weight:600; color:var(--primary-800); background:var(--primary-50); border:1px solid var(--primary-200); border-radius:var(--radius-sm); padding:6px 10px; margin-bottom:12px; display:none;">
-          <i class="ti ti-scale"></i> Peso total de masa cruda: <span id="batch-weight-text">0 g</span> (se tomará de base para cotizaciones por unidad).
+        <div id="prod-batch-weight-preview"
+          style="font-size:12px; font-weight:600; color:var(--primary-800); background:var(--primary-50); border:1px solid var(--primary-200); border-radius:var(--radius-sm); padding:6px 10px; margin-bottom:12px; display:none;">
+          <i class="ti ti-scale"></i> Peso total de masa cruda: <span id="batch-weight-text">0 g</span> (se tomará de
+          base para cotizaciones por unidad).
         </div>
 
         <div class="form-group">
@@ -1125,11 +1261,15 @@
         </div>
 
         <div style="background:var(--cream-100); border-radius:var(--radius-md); padding:12px; margin-bottom:14px;">
-          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
-            <span style="font-weight:700; font-size:14px; color:var(--primary-900); display:flex; align-items:center; gap:5px;">
+          <div
+            style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+            <span
+              style="font-weight:700; font-size:14px; color:var(--primary-900); display:flex; align-items:center; gap:5px;">
               <i class="ti ti-tools-kitchen-2"></i> Receta Base (Ingredientes del Lote)
             </span>
-            <button type="button" class="btn btn-primary btn-sm" style="min-height:32px; font-size:12px; padding:4px 10px;" onclick="openNewIngredientModal(true)" title="Crear un nuevo insumo sin salir de la receta">
+            <button type="button" class="btn btn-primary btn-sm"
+              style="min-height:32px; font-size:12px; padding:4px 10px;" onclick="openNewIngredientModal(true)"
+              title="Crear un nuevo insumo sin salir de la receta">
               <i class="ti ti-sparkles"></i> Nuevo Insumo
             </button>
           </div>
@@ -1138,11 +1278,14 @@
             <button type="button" class="btn btn-secondary btn-sm btn-block" onclick="addRecipeItemRow()">
               <i class="ti ti-plus"></i> Agregar Ingrediente
             </button>
-            <button type="button" class="btn btn-accent btn-sm" style="white-space:nowrap;" onclick="openNewIngredientModal(true)" title="¿No encuentras un insumo? Créalo aquí">
+            <button type="button" class="btn btn-accent btn-sm" style="white-space:nowrap;"
+              onclick="openNewIngredientModal(true)" title="¿No encuentras un insumo? Créalo aquí">
               <i class="ti ti-sparkles"></i> Crear Insumo
             </button>
           </div>
-          <div id="recipe-live-summary" style="display:none; font-size:12px; background:#fff; border:1px solid var(--primary-200); border-radius:var(--radius-sm); padding:8px 10px; margin-top:8px;"></div>
+          <div id="recipe-live-summary"
+            style="display:none; font-size:12px; background:#fff; border:1px solid var(--primary-200); border-radius:var(--radius-sm); padding:8px 10px; margin-top:8px;">
+          </div>
         </div>
 
         <div style="display:flex; gap:10px; margin-top:14px;">
@@ -1161,10 +1304,12 @@
   <div id="modal-recipe-quotation" class="modal-overlay">
     <div class="modal-sheet" style="max-width: 680px;">
       <div class="modal-header">
-        <div class="modal-title" id="modal-recipe-title"><i class="ti ti-tools-kitchen-2"></i> Receta & Desglose por Unidad</div>
+        <div class="modal-title" id="modal-recipe-title"><i class="ti ti-tools-kitchen-2"></i> Receta & Desglose por
+          Unidad</div>
         <button class="btn-close-modal" onclick="closeModal('modal-recipe-quotation')">&times;</button>
       </div>
-      <div id="modal-recipe-body" style="display:flex; flex-direction:column; gap:14px; max-height:80vh; overflow-y:auto; padding-right:2px;">
+      <div id="modal-recipe-body"
+        style="display:flex; flex-direction:column; gap:14px; max-height:80vh; overflow-y:auto; padding-right:2px;">
       </div>
     </div>
   </div>
@@ -1177,12 +1322,15 @@
         <button class="btn-close-modal" onclick="closeModal('modal-ingredients-catalog')">&times;</button>
       </div>
       <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:12px;">
-        <input type="text" id="catalog-ing-search" class="form-control" placeholder="🔍 Buscar insumo por nombre o categoría..." style="flex:1; min-height:38px; font-size:13px;" oninput="renderIngredientsCatalogModal()">
+        <input type="text" id="catalog-ing-search" class="form-control"
+          placeholder="🔍 Buscar insumo por nombre o categoría..." style="flex:1; min-height:38px; font-size:13px;"
+          oninput="renderIngredientsCatalogModal()">
         <button class="btn btn-primary btn-sm" onclick="openNewIngredientModal(false)" style="min-height:38px;">
           <i class="ti ti-sparkles"></i> Nuevo Insumo
         </button>
       </div>
-      <div id="ingredients-catalog-list" style="overflow-y:auto; flex:1; display:flex; flex-direction:column; gap:8px;"></div>
+      <div id="ingredients-catalog-list" style="overflow-y:auto; flex:1; display:flex; flex-direction:column; gap:8px;">
+      </div>
     </div>
   </div>
 
@@ -1216,28 +1364,34 @@
             <option value="ASOCIACION">🏢 Asociación (con retribución % sobre venta)</option>
           </select>
         </div>
-        <div id="cust-association-fields" style="display:none; background:var(--cream-100); border:1px solid var(--primary-200); border-radius:var(--radius-md); padding:10px 12px; margin-bottom:14px;">
-          <div style="font-size:12px; font-weight:700; color:var(--primary-900); margin-bottom:8px; display:flex; align-items:center; justify-content:space-between; gap:5px;">
+        <div id="cust-association-fields"
+          style="display:none; background:var(--cream-100); border:1px solid var(--primary-200); border-radius:var(--radius-md); padding:10px 12px; margin-bottom:14px;">
+          <div
+            style="font-size:12px; font-weight:700; color:var(--primary-900); margin-bottom:8px; display:flex; align-items:center; justify-content:space-between; gap:5px;">
             <span><i class="ti ti-building-bank"></i> Asociación & Retribución</span>
-            <button type="button" class="btn btn-primary btn-sm" style="min-height:28px; padding:2px 8px; font-size:11px;" onclick="openNewAssociationModal(true)">
+            <button type="button" class="btn btn-primary btn-sm"
+              style="min-height:28px; padding:2px 8px; font-size:11px;" onclick="openNewAssociationModal(true)">
               <i class="ti ti-plus"></i> Nueva Asociación
             </button>
           </div>
           <div style="display:grid; grid-template-columns: 1.4fr 0.6fr; gap:10px;">
             <div class="form-group" style="margin-bottom:0;">
               <label class="form-label" style="font-size:12px;">Asociación a la que pertenece *</label>
-              <select id="cust-association-select" class="form-control" style="min-height:40px; font-size:13px;" onchange="onCustomerAssociationSelectChange()">
+              <select id="cust-association-select" class="form-control" style="min-height:40px; font-size:13px;"
+                onchange="onCustomerAssociationSelectChange()">
                 <option value="">-- Seleccionar Asociación --</option>
               </select>
             </div>
             <div class="form-group" style="margin-bottom:0;">
               <label class="form-label" style="font-size:12px;">% Especial (opc.)</label>
-              <input type="number" id="cust-association-pct-input" class="form-control" style="min-height:40px; font-size:13px;" min="0" max="100" step="0.1" placeholder="Auto">
+              <input type="number" id="cust-association-pct-input" class="form-control"
+                style="min-height:40px; font-size:13px;" min="0" max="100" step="0.1" placeholder="Auto">
             </div>
           </div>
           <input type="hidden" id="cust-association-name-input" value="">
           <div style="font-size:11px; color:var(--cream-600); margin-top:6px;">
-            Si dejas "% Especial" vacío, se aplicará automáticamente el porcentaje de la asociación elegida (o el global <span id="cust-modal-default-pct-hint">10%</span>).
+            Si dejas "% Especial" vacío, se aplicará automáticamente el porcentaje de la asociación elegida (o el global
+            <span id="cust-modal-default-pct-hint">10%</span>).
           </div>
         </div>
         <div class="form-group">
@@ -1273,7 +1427,8 @@
 
         <div class="form-group">
           <label class="form-label">Nombre de la Asociación *</label>
-          <input type="text" id="assoc-name-input" class="form-control" required placeholder="Ej: ASEBAC, AsoEmpleados Costa Rica...">
+          <input type="text" id="assoc-name-input" class="form-control" required
+            placeholder="Ej: ASEBAC, AsoEmpleados Costa Rica...">
         </div>
 
         <div style="display:grid; grid-template-columns: 1.3fr 0.7fr; gap:10px;">
@@ -1283,7 +1438,8 @@
           </div>
           <div class="form-group">
             <label class="form-label">% Retribución Venta *</label>
-            <input type="number" id="assoc-pct-input" class="form-control" required min="0" max="100" step="0.1" value="10" placeholder="Ej: 10">
+            <input type="number" id="assoc-pct-input" class="form-control" required min="0" max="100" step="0.1"
+              value="10" placeholder="Ej: 10">
           </div>
         </div>
 
@@ -1300,7 +1456,8 @@
 
         <div class="form-group">
           <label class="form-label">Notas / Fechas de Corte</label>
-          <input type="text" id="assoc-notes-input" class="form-control" placeholder="Ej: Liquidación quincenal los días 15 y 30...">
+          <input type="text" id="assoc-notes-input" class="form-control"
+            placeholder="Ej: Liquidación quincenal los días 15 y 30...">
         </div>
 
         <div style="display:flex; gap:10px; margin-top:14px;">
@@ -1325,9 +1482,12 @@
       <div id="ticket-content" class="digital-receipt"></div>
       <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; margin-top:14px;">
         <button class="btn btn-secondary" onclick="window.print()"><i class="ti ti-printer"></i> Imprimir / PDF</button>
-        <button class="btn btn-secondary" id="btn-download-ticket" onclick="downloadTicketImage()"><i class="ti ti-download"></i> Descargar Imagen</button>
-        <button class="btn btn-secondary" id="btn-share-email" onclick="shareTicketEmail()"><i class="ti ti-mail"></i> Enviar x Correo</button>
-        <button class="btn btn-primary" id="btn-share-whatsapp" onclick="shareTicketWhatsApp()"><i class="ti ti-brand-whatsapp"></i> WhatsApp</button>
+        <button class="btn btn-secondary" id="btn-download-ticket" onclick="downloadTicketImage()"><i
+            class="ti ti-download"></i> Descargar Imagen</button>
+        <button class="btn btn-secondary" id="btn-share-email" onclick="shareTicketEmail()"><i class="ti ti-mail"></i>
+          Enviar x Correo</button>
+        <button class="btn btn-primary" id="btn-share-whatsapp" onclick="shareTicketWhatsApp()"><i
+            class="ti ti-brand-whatsapp"></i> WhatsApp</button>
       </div>
     </div>
   </div>
@@ -1336,15 +1496,19 @@
   <div id="modal-statement" class="modal-overlay" style="z-index: 155;">
     <div class="modal-sheet" style="max-width: 780px; max-height: 92vh; display:flex; flex-direction:column;">
       <div class="modal-header">
-        <div class="modal-title" id="modal-statement-title"><i class="ti ti-file-type-pdf"></i> Estado de Cuenta del Cliente</div>
+        <div class="modal-title" id="modal-statement-title"><i class="ti ti-file-type-pdf"></i> Estado de Cuenta del
+          Cliente</div>
         <button class="btn-close-modal" onclick="closeModal('modal-statement')">&times;</button>
       </div>
       <div style="overflow-y:auto; flex:1; padding:4px 2px; background:#e2e8f0; border-radius:var(--radius-md);">
-        <div id="statement-document-content" style="background:#ffffff; color:#0f172a; padding:24px; margin:8px auto; max-width:700px; border-radius:8px; box-shadow:0 4px 16px rgba(15,23,42,0.12); font-family:'Outfit', sans-serif;">
+        <div id="statement-document-content"
+          style="background:#ffffff; color:#0f172a; padding:24px; margin:8px auto; max-width:700px; border-radius:8px; box-shadow:0 4px 16px rgba(15,23,42,0.12); font-family:'Outfit', sans-serif;">
           <!-- Se genera dinámicamente -->
         </div>
       </div>
-      <div id="statement-recipient-info" style="font-size:12px; color:var(--cream-700); background:var(--cream-100); border:1px solid var(--cream-200); border-radius:var(--radius-sm); padding:8px 12px; margin-top:10px; display:flex; flex-wrap:wrap; gap:12px; align-items:center;"></div>
+      <div id="statement-recipient-info"
+        style="font-size:12px; color:var(--cream-700); background:var(--cream-100); border:1px solid var(--cream-200); border-radius:var(--radius-sm); padding:8px 12px; margin-top:10px; display:flex; flex-wrap:wrap; gap:12px; align-items:center;">
+      </div>
       <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap:8px; margin-top:10px;">
         <button class="btn btn-primary" id="btn-download-statement-pdf" onclick="downloadStatementPDF()">
           <i class="ti ti-file-type-pdf"></i> Descargar PDF
@@ -1355,7 +1519,8 @@
         <button class="btn btn-secondary" id="btn-share-statement-email" onclick="shareStatementEmail()">
           <i class="ti ti-mail"></i> Enviar Correo
         </button>
-        <button class="btn btn-accent" id="btn-share-statement-whatsapp" onclick="shareStatementWhatsApp()" style="background:#dcfce7; color:#166534; border-color:#86efac;">
+        <button class="btn btn-accent" id="btn-share-statement-whatsapp" onclick="shareStatementWhatsApp()"
+          style="background:#dcfce7; color:#166534; border-color:#86efac;">
           <i class="ti ti-brand-whatsapp"></i> WhatsApp
         </button>
       </div>
@@ -1363,10 +1528,12 @@
   </div>
 
   <!-- MODAL: AUTENTICACIÓN / LOGIN -->
-  <div id="modal-login" class="modal-overlay" style="z-index: 10000; backdrop-filter: blur(8px); background: rgba(4, 47, 46, 0.78);">
+  <div id="modal-login" class="modal-overlay"
+    style="z-index: 10000; backdrop-filter: blur(8px); background: rgba(4, 47, 46, 0.78);">
     <div class="modal-sheet" style="max-width: 420px; text-align: left; margin: auto;">
       <div style="text-align: center; margin-bottom: 20px;">
-        <div style="width: 62px; height: 62px; background: linear-gradient(135deg, var(--primary-600), var(--primary-800)); color: #fff; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 32px; box-shadow: var(--shadow-mint); margin-bottom: 10px;">
+        <div
+          style="width: 62px; height: 62px; background: linear-gradient(135deg, var(--primary-600), var(--primary-800)); color: #fff; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 32px; box-shadow: var(--shadow-mint); margin-bottom: 10px;">
           <i class="ti ti-cake"></i>
         </div>
         <h3 style="font-size: 22px; font-weight: 800; color: var(--primary-950); margin-bottom: 4px;">Dulce Menta</h3>
@@ -1377,21 +1544,26 @@
         <div class="form-group">
           <label class="form-label">Nombre de Usuario *</label>
           <div style="position: relative;">
-            <i class="ti ti-user" style="position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--cream-500); font-size: 18px;"></i>
-            <input type="text" id="login-username-input" class="form-control" required placeholder="Ingresa tu usuario" style="padding-left: 38px;" autocomplete="username">
+            <i class="ti ti-user"
+              style="position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--cream-500); font-size: 18px;"></i>
+            <input type="text" id="login-username-input" class="form-control" required placeholder="Ingresa tu usuario"
+              style="padding-left: 38px;" autocomplete="username">
           </div>
         </div>
 
         <div class="form-group">
           <label class="form-label">Contraseña *</label>
           <div style="position: relative;">
-            <i class="ti ti-lock" style="position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--cream-500); font-size: 18px;"></i>
-            <input type="password" id="login-password-input" class="form-control" required placeholder="Ingresa tu contraseña" style="padding-left: 38px;" autocomplete="current-password">
+            <i class="ti ti-lock"
+              style="position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--cream-500); font-size: 18px;"></i>
+            <input type="password" id="login-password-input" class="form-control" required
+              placeholder="Ingresa tu contraseña" style="padding-left: 38px;" autocomplete="current-password">
           </div>
         </div>
 
 
-        <button type="submit" id="btn-login-submit" class="btn btn-primary btn-block" style="padding: 12px; font-size: 15px; font-weight: 700;">
+        <button type="submit" id="btn-login-submit" class="btn btn-primary btn-block"
+          style="padding: 12px; font-size: 15px; font-weight: 700;">
           <i class="ti ti-login"></i> Iniciar Sesión
         </button>
       </form>
@@ -1463,28 +1635,32 @@
       </div>
 
       <div style="font-size: 13px; color: var(--cream-700); margin-bottom: 16px;">
-        Personaliza los datos que se imprimen en los comprobantes de pedidos, en el encabezado del sistema y en los mensajes automáticos de WhatsApp.
+        Personaliza los datos que se imprimen en los comprobantes de pedidos, en el encabezado del sistema y en los
+        mensajes automáticos de WhatsApp.
       </div>
 
       <form id="form-settings" onsubmit="submitSettings(event)">
         <div style="display: grid; grid-template-columns: 1fr; gap: 16px;" id="settings-grid-layout">
-          
+
           <!-- Columna 1: Campos de Configuración -->
           <div style="display: flex; flex-direction: column; gap: 12px;">
             <div class="form-group">
               <label class="form-label"><i class="ti ti-building-store"></i> Nombre de la Panadería / Negocio *</label>
-              <input type="text" id="setting-bakery-name" class="form-control" required placeholder="Ej: Dulce Menta" oninput="updateSettingsPreview()">
+              <input type="text" id="setting-bakery-name" class="form-control" required placeholder="Ej: Dulce Menta"
+                oninput="updateSettingsPreview()">
             </div>
 
             <div class="form-group">
               <label class="form-label"><i class="ti ti-tag"></i> Subtítulo / Especialidad *</label>
-              <input type="text" id="setting-bakery-subtitle" class="form-control" required placeholder="Ej: Panadería & Repostería Artesanal" oninput="updateSettingsPreview()">
+              <input type="text" id="setting-bakery-subtitle" class="form-control" required
+                placeholder="Ej: Panadería & Repostería Artesanal" oninput="updateSettingsPreview()">
             </div>
 
             <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
               <div class="form-group">
                 <label class="form-label"><i class="ti ti-phone"></i> Teléfono (Comprobante) *</label>
-                <input type="text" id="setting-phone" class="form-control" required placeholder="Ej: +506 8888-1234" oninput="updateSettingsPreview()">
+                <input type="text" id="setting-phone" class="form-control" required placeholder="Ej: +506 8888-1234"
+                  oninput="updateSettingsPreview()">
               </div>
               <div class="form-group">
                 <label class="form-label"><i class="ti ti-brand-whatsapp"></i> WhatsApp (Enlace)</label>
@@ -1494,17 +1670,20 @@
 
             <div class="form-group">
               <label class="form-label"><i class="ti ti-map-pin"></i> Dirección Física / Local</label>
-              <input type="text" id="setting-address" class="form-control" placeholder="Ej: Barrio Escalante, 100m Este del Parque, San José" oninput="updateSettingsPreview()">
+              <input type="text" id="setting-address" class="form-control"
+                placeholder="Ej: Barrio Escalante, 100m Este del Parque, San José" oninput="updateSettingsPreview()">
             </div>
 
             <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
               <div class="form-group">
                 <label class="form-label"><i class="ti ti-coin"></i> Moneda</label>
-                <input type="text" id="setting-currency" class="form-control" maxlength="4" placeholder="Ej: ₡, $, Q" oninput="updateSettingsPreview()">
+                <input type="text" id="setting-currency" class="form-control" maxlength="4" placeholder="Ej: ₡, $, Q"
+                  oninput="updateSettingsPreview()">
               </div>
               <div class="form-group">
                 <label class="form-label"><i class="ti ti-percentage"></i> Retribución Asociación (%)</label>
-                <input type="number" id="setting-assoc-commission" class="form-control" min="0" max="100" step="0.1" placeholder="Ej: 10">
+                <input type="number" id="setting-assoc-commission" class="form-control" min="0" max="100" step="0.1"
+                  placeholder="Ej: 10">
               </div>
             </div>
 
@@ -1515,7 +1694,8 @@
               </div>
               <div class="form-group">
                 <label class="form-label"><i class="ti ti-hash"></i> Prefijo Factura</label>
-                <input type="text" id="setting-invoice-prefix" class="form-control" maxlength="10" placeholder="Ej: FAC">
+                <input type="text" id="setting-invoice-prefix" class="form-control" maxlength="10"
+                  placeholder="Ej: FAC">
               </div>
               <div class="form-group">
                 <label class="form-label"><i class="ti ti-list-numbers"></i> Próx. Consecutivo</label>
@@ -1525,40 +1705,49 @@
 
             <div class="form-group">
               <label class="form-label"><i class="ti ti-message"></i> Pie de Ticket / Factura / Estado de Cuenta</label>
-              <input type="text" id="setting-receipt-footer" class="form-control" placeholder="Ej: ¡Muchas gracias por su preferencia!" oninput="updateSettingsPreview()">
+              <input type="text" id="setting-receipt-footer" class="form-control"
+                placeholder="Ej: ¡Muchas gracias por su preferencia!" oninput="updateSettingsPreview()">
             </div>
 
             <!-- Sección de Correo Automático (EmailJS) -->
             <div style="border-top: 1px dashed var(--cream-300); padding-top: 10px; margin-top: 4px;">
-              <div style="font-size: 12px; font-weight: 700; color: var(--primary-900); margin-bottom: 4px; display: flex; align-items: center; gap: 6px;">
+              <div
+                style="font-size: 12px; font-weight: 700; color: var(--primary-900); margin-bottom: 4px; display: flex; align-items: center; gap: 6px;">
                 <i class="ti ti-mail"></i> Envío Automático de Comprobantes por Correo (EmailJS)
               </div>
               <div style="font-size: 11px; color: var(--cream-600); margin-bottom: 8px;">
-                Envía el ticket en imagen directamente al cliente sin abrir programas externos (cuenta gratuita en emailjs.com):
+                Envía el ticket en imagen directamente al cliente sin abrir programas externos (cuenta gratuita en
+                emailjs.com):
               </div>
               <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
                 <div class="form-group" style="margin-bottom: 6px;">
                   <label class="form-label" style="font-size: 11px;">Service ID</label>
-                  <input type="text" id="setting-emailjs-service" class="form-control" placeholder="ej: service_panaderia" style="font-size: 12px; padding: 6px 10px;">
+                  <input type="text" id="setting-emailjs-service" class="form-control"
+                    placeholder="ej: service_panaderia" style="font-size: 12px; padding: 6px 10px;">
                 </div>
                 <div class="form-group" style="margin-bottom: 6px;">
                   <label class="form-label" style="font-size: 11px;">Template ID</label>
-                  <input type="text" id="setting-emailjs-template" class="form-control" placeholder="ej: template_ticket" style="font-size: 12px; padding: 6px 10px;">
+                  <input type="text" id="setting-emailjs-template" class="form-control"
+                    placeholder="ej: template_ticket" style="font-size: 12px; padding: 6px 10px;">
                 </div>
               </div>
               <div class="form-group" style="margin-bottom: 0;">
                 <label class="form-label" style="font-size: 11px;">Public Key</label>
-                <input type="text" id="setting-emailjs-key" class="form-control" placeholder="ej: user_xxxx o public_key" style="font-size: 12px; padding: 6px 10px;">
+                <input type="text" id="setting-emailjs-key" class="form-control"
+                  placeholder="ej: user_xxxx o public_key" style="font-size: 12px; padding: 6px 10px;">
               </div>
             </div>
           </div>
 
           <!-- Columna 2: Vista previa en tiempo real -->
-          <div style="background: var(--cream-100); border: 1px solid var(--cream-200); border-radius: var(--radius-md); padding: 14px; display: flex; flex-direction: column;">
-            <div style="font-size: 12px; font-weight: 700; color: var(--primary-900); margin-bottom: 8px; display: flex; align-items: center; gap: 6px;">
+          <div
+            style="background: var(--cream-100); border: 1px solid var(--cream-200); border-radius: var(--radius-md); padding: 14px; display: flex; flex-direction: column;">
+            <div
+              style="font-size: 12px; font-weight: 700; color: var(--primary-900); margin-bottom: 8px; display: flex; align-items: center; gap: 6px;">
               <i class="ti ti-eye"></i> Vista Previa en Vivo del Comprobante
             </div>
-            <div id="ticket-live-preview" class="digital-receipt" style="box-shadow: var(--shadow-sm); font-size: 12px; padding: 14px; flex: 1;">
+            <div id="ticket-live-preview" class="digital-receipt"
+              style="box-shadow: var(--shadow-sm); font-size: 12px; padding: 14px; flex: 1;">
               <!-- Se actualiza dinámicamente con JavaScript -->
             </div>
           </div>
@@ -1586,38 +1775,50 @@
       </div>
 
       <div class="filter-tabs" style="margin-bottom:12px;">
-        <button class="tab-chip active" id="inv-hist-tab-consumption" onclick="switchInventoryHistorySubTab('consumption')">
+        <button class="tab-chip active" id="inv-hist-tab-consumption"
+          onclick="switchInventoryHistorySubTab('consumption')">
           <i class="ti ti-tools-kitchen-2"></i> Insumos Usados (Consumo)
         </button>
         <button class="tab-chip" id="inv-hist-tab-recipes" onclick="switchInventoryHistorySubTab('recipes')">
           <i class="ti ti-cake"></i> Por Recetas Vendidas & Insumos
         </button>
-        <button class="tab-chip" id="inv-hist-tab-movements" onclick="switchInventoryHistorySubTab('movements')" style="display:none;">
+        <button class="tab-chip" id="inv-hist-tab-movements" onclick="switchInventoryHistorySubTab('movements')"
+          style="display:none;">
           <i class="ti ti-arrows-sort"></i> Registro Kárdex (Entradas & Salidas)
         </button>
       </div>
 
       <!-- SUB-TAB 1: CONSUMO DE INSUMOS -->
-      <div id="inv-hist-subview-consumption" style="display:flex; flex-direction:column; gap:10px; overflow-y:auto; flex:1;">
+      <div id="inv-hist-subview-consumption"
+        style="display:flex; flex-direction:column; gap:10px; overflow-y:auto; flex:1;">
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
           <div class="filter-tabs" style="margin-bottom:0;">
-            <button class="tab-chip" id="inv-hist-period-today" onclick="loadInventoryConsumptionModal('today')">Hoy</button>
-            <button class="tab-chip" id="inv-hist-period-week" onclick="loadInventoryConsumptionModal('week')">7 Días</button>
-            <button class="tab-chip" id="inv-hist-period-month" onclick="loadInventoryConsumptionModal('month')">Este Mes</button>
-            <button class="tab-chip active" id="inv-hist-period-all" onclick="loadInventoryConsumptionModal('all')">Histórico Total</button>
+            <button class="tab-chip" id="inv-hist-period-today"
+              onclick="loadInventoryConsumptionModal('today')">Hoy</button>
+            <button class="tab-chip" id="inv-hist-period-week" onclick="loadInventoryConsumptionModal('week')">7
+              Días</button>
+            <button class="tab-chip" id="inv-hist-period-month" onclick="loadInventoryConsumptionModal('month')">Este
+              Mes</button>
+            <button class="tab-chip active" id="inv-hist-period-all"
+              onclick="loadInventoryConsumptionModal('all')">Histórico Total</button>
           </div>
           <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-            <input type="date" id="inv-hist-date-from" class="form-control" style="font-size:12px; padding:2px 6px; min-height:32px; width:125px;" title="Fecha inicial">
-            <input type="date" id="inv-hist-date-to" class="form-control" style="font-size:12px; padding:2px 6px; min-height:32px; width:125px;" title="Fecha final">
-            <button class="btn btn-primary btn-sm" onclick="applyInventoryConsumptionCustomRange()" style="min-height:32px; padding:0 10px; font-size:12px;">Filtrar</button>
-            <input type="text" id="inv-hist-search-consumption" class="form-control" placeholder="🔍 Buscar insumo..." style="max-width:160px; min-height:32px; font-size:12px;" oninput="renderInventoryConsumptionTable()">
+            <input type="date" id="inv-hist-date-from" class="form-control"
+              style="font-size:12px; padding:2px 6px; min-height:32px; width:125px;" title="Fecha inicial">
+            <input type="date" id="inv-hist-date-to" class="form-control"
+              style="font-size:12px; padding:2px 6px; min-height:32px; width:125px;" title="Fecha final">
+            <button class="btn btn-primary btn-sm" onclick="applyInventoryConsumptionCustomRange()"
+              style="min-height:32px; padding:0 10px; font-size:12px;">Filtrar</button>
+            <input type="text" id="inv-hist-search-consumption" class="form-control" placeholder="🔍 Buscar insumo..."
+              style="max-width:160px; min-height:32px; font-size:12px;" oninput="renderInventoryConsumptionTable()">
           </div>
         </div>
 
         <div style="overflow-x:auto;">
           <table style="width:100%; border-collapse:collapse; min-width:580px; font-size:13px;">
             <thead>
-              <tr style="border-bottom:2px solid var(--cream-200); background:var(--cream-50); color:var(--cream-800); text-transform:uppercase; font-size:11px;">
+              <tr
+                style="border-bottom:2px solid var(--cream-200); background:var(--cream-50); color:var(--cream-800); text-transform:uppercase; font-size:11px;">
                 <th style="padding:8px 10px; text-align:left;">Insumo</th>
                 <th style="padding:8px 8px; text-align:left;">Categoría</th>
                 <th style="padding:8px 8px; text-align:center;">Cantidad Usada</th>
@@ -1629,7 +1830,8 @@
             <tfoot>
               <tr style="border-top:2px solid var(--cream-300); background:var(--cream-50); font-weight:700;">
                 <td colspan="4" style="padding:8px 10px; text-align:right;">Total Invertido en Insumos:</td>
-                <td id="inv-hist-consumption-total-cost" style="padding:8px 10px; text-align:right; color:var(--primary-800);">₡0</td>
+                <td id="inv-hist-consumption-total-cost"
+                  style="padding:8px 10px; text-align:right; color:var(--primary-800);">₡0</td>
               </tr>
             </tfoot>
           </table>
@@ -1637,19 +1839,29 @@
       </div>
 
       <!-- SUB-TAB 2: CONSUMO POR RECETAS VENDIDAS & INSUMOS -->
-      <div id="inv-hist-subview-recipes" style="display:none; flex-direction:column; gap:10px; overflow-y:auto; flex:1;">
+      <div id="inv-hist-subview-recipes"
+        style="display:none; flex-direction:column; gap:10px; overflow-y:auto; flex:1;">
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
           <div class="filter-tabs" style="margin-bottom:0;">
-            <button class="tab-chip" id="inv-hist-rec-period-today" onclick="loadInventoryRecipesModal('today')">Hoy</button>
-            <button class="tab-chip" id="inv-hist-rec-period-week" onclick="loadInventoryRecipesModal('week')">7 Días</button>
-            <button class="tab-chip" id="inv-hist-rec-period-month" onclick="loadInventoryRecipesModal('month')">Este Mes</button>
-            <button class="tab-chip active" id="inv-hist-rec-period-all" onclick="loadInventoryRecipesModal('all')">Histórico Total</button>
+            <button class="tab-chip" id="inv-hist-rec-period-today"
+              onclick="loadInventoryRecipesModal('today')">Hoy</button>
+            <button class="tab-chip" id="inv-hist-rec-period-week" onclick="loadInventoryRecipesModal('week')">7
+              Días</button>
+            <button class="tab-chip" id="inv-hist-rec-period-month" onclick="loadInventoryRecipesModal('month')">Este
+              Mes</button>
+            <button class="tab-chip active" id="inv-hist-rec-period-all"
+              onclick="loadInventoryRecipesModal('all')">Histórico Total</button>
           </div>
           <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-            <input type="date" id="inv-hist-rec-date-from" class="form-control" style="font-size:12px; padding:2px 6px; min-height:32px; width:125px;" title="Fecha inicial">
-            <input type="date" id="inv-hist-rec-date-to" class="form-control" style="font-size:12px; padding:2px 6px; min-height:32px; width:125px;" title="Fecha final">
-            <button class="btn btn-primary btn-sm" onclick="applyInventoryRecipesCustomRange()" style="min-height:32px; padding:0 10px; font-size:12px;">Filtrar</button>
-            <input type="text" id="inv-hist-search-recipes" class="form-control" placeholder="🔍 Buscar receta o insumo..." style="max-width:180px; min-height:32px; font-size:12px;" oninput="renderInventoryRecipesTable()">
+            <input type="date" id="inv-hist-rec-date-from" class="form-control"
+              style="font-size:12px; padding:2px 6px; min-height:32px; width:125px;" title="Fecha inicial">
+            <input type="date" id="inv-hist-rec-date-to" class="form-control"
+              style="font-size:12px; padding:2px 6px; min-height:32px; width:125px;" title="Fecha final">
+            <button class="btn btn-primary btn-sm" onclick="applyInventoryRecipesCustomRange()"
+              style="min-height:32px; padding:0 10px; font-size:12px;">Filtrar</button>
+            <input type="text" id="inv-hist-search-recipes" class="form-control"
+              placeholder="🔍 Buscar receta o insumo..." style="max-width:180px; min-height:32px; font-size:12px;"
+              oninput="renderInventoryRecipesTable()">
           </div>
         </div>
 
@@ -1659,10 +1871,12 @@
       </div>
 
       <!-- SUB-TAB 3: REGISTRO KÁRDEX / MOVIMIENTOS -->
-      <div id="inv-hist-subview-movements" style="display:none; flex-direction:column; gap:10px; overflow-y:auto; flex:1;">
+      <div id="inv-hist-subview-movements"
+        style="display:none; flex-direction:column; gap:10px; overflow-y:auto; flex:1;">
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
           <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
-            <select id="inv-hist-mov-type-filter" class="form-control" style="max-width:180px; min-height:32px; font-size:12px;" onchange="loadInventoryMovementsModal()">
+            <select id="inv-hist-mov-type-filter" class="form-control"
+              style="max-width:180px; min-height:32px; font-size:12px;" onchange="loadInventoryMovementsModal()">
               <option value="">Tipo: Todos</option>
               <option value="SALIDAS">🔻 Solo Salidas / Consumos</option>
               <option value="SALIDA_PEDIDO">📦 Salida x Pedido</option>
@@ -1670,16 +1884,22 @@
               <option value="ENTRADA">🟢 Entradas / Compras</option>
               <option value="MERMA">⚠️ Mermas</option>
             </select>
-            <input type="date" id="inv-hist-mov-from" class="form-control" style="font-size:12px; padding:2px 6px; min-height:32px; width:125px;" title="Desde" onchange="loadInventoryMovementsModal()">
-            <input type="date" id="inv-hist-mov-to" class="form-control" style="font-size:12px; padding:2px 6px; min-height:32px; width:125px;" title="Hasta" onchange="loadInventoryMovementsModal()">
+            <input type="date" id="inv-hist-mov-from" class="form-control"
+              style="font-size:12px; padding:2px 6px; min-height:32px; width:125px;" title="Desde"
+              onchange="loadInventoryMovementsModal()">
+            <input type="date" id="inv-hist-mov-to" class="form-control"
+              style="font-size:12px; padding:2px 6px; min-height:32px; width:125px;" title="Hasta"
+              onchange="loadInventoryMovementsModal()">
           </div>
-          <input type="text" id="inv-hist-search-movements" class="form-control" placeholder="🔍 Buscar movimiento..." style="max-width:180px; min-height:32px; font-size:12px;" oninput="renderInventoryMovementsTable()">
+          <input type="text" id="inv-hist-search-movements" class="form-control" placeholder="🔍 Buscar movimiento..."
+            style="max-width:180px; min-height:32px; font-size:12px;" oninput="renderInventoryMovementsTable()">
         </div>
 
         <div style="overflow-x:auto;">
           <table style="width:100%; border-collapse:collapse; min-width:640px; font-size:12px;">
             <thead>
-              <tr style="border-bottom:2px solid var(--cream-200); background:var(--cream-50); color:var(--cream-800); text-transform:uppercase; font-size:11px;">
+              <tr
+                style="border-bottom:2px solid var(--cream-200); background:var(--cream-50); color:var(--cream-800); text-transform:uppercase; font-size:11px;">
                 <th style="padding:8px 10px; text-align:left;">Fecha</th>
                 <th style="padding:8px 8px; text-align:left;">Insumo</th>
                 <th style="padding:8px 8px; text-align:center;">Tipo</th>
@@ -1703,16 +1923,22 @@
       </div>
 
       <!-- Consecutivo automático -->
-      <div style="background:var(--primary-50); border:1px solid var(--primary-200); border-radius:var(--radius-md); padding:10px 14px; margin-bottom:12px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+      <div
+        style="background:var(--primary-50); border:1px solid var(--primary-200); border-radius:var(--radius-md); padding:10px 14px; margin-bottom:12px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
         <div>
-          <span style="font-size:11px; color:var(--primary-800); text-transform:uppercase; font-weight:700; display:block;">Consecutivo a Emitir</span>
-          <strong id="inv-modal-consecutive" style="font-size:18px; color:var(--primary-950); letter-spacing:0.5px;">FAC-2026-0001</strong>
+          <span
+            style="font-size:11px; color:var(--primary-800); text-transform:uppercase; font-weight:700; display:block;">Consecutivo
+            a Emitir</span>
+          <strong id="inv-modal-consecutive"
+            style="font-size:18px; color:var(--primary-950); letter-spacing:0.5px;">FAC-2026-0001</strong>
         </div>
         <div class="filter-tabs" style="margin-bottom:0;">
-          <button type="button" class="tab-chip active" id="inv-mode-CLIENTE" onclick="switchInvoiceRecipientMode('CLIENTE')">
+          <button type="button" class="tab-chip active" id="inv-mode-CLIENTE"
+            onclick="switchInvoiceRecipientMode('CLIENTE')">
             <i class="ti ti-shopping-bag"></i> Cliente / Venta Directa
           </button>
-          <button type="button" class="tab-chip" id="inv-mode-ASOCIACION" onclick="switchInvoiceRecipientMode('ASOCIACION')">
+          <button type="button" class="tab-chip" id="inv-mode-ASOCIACION"
+            onclick="switchInvoiceRecipientMode('ASOCIACION')">
             <i class="ti ti-building-bank"></i> Asociación
           </button>
         </div>
@@ -1736,65 +1962,90 @@
             </select>
           </div>
 
-          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; background:var(--cream-100); padding:8px 10px; border-radius:var(--radius-sm); border:1px solid var(--cream-200);">
+          <div
+            style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; background:var(--cream-100); padding:8px 10px; border-radius:var(--radius-sm); border:1px solid var(--cream-200);">
             <span style="font-size:11px; font-weight:700; color:var(--cream-800);">Filtrar pedidos por fecha:</span>
-            <input type="date" id="inv-orders-from" class="form-control" style="min-height:32px; font-size:12px; width:130px; padding:2px 6px;" onchange="loadPendingOrdersForInvoiceModal()">
+            <input type="date" id="inv-orders-from" class="form-control"
+              style="min-height:32px; font-size:12px; width:130px; padding:2px 6px;"
+              onchange="loadPendingOrdersForInvoiceModal()">
             <span style="font-size:11px; color:var(--cream-600);">a</span>
-            <input type="date" id="inv-orders-to" class="form-control" style="min-height:32px; font-size:12px; width:130px; padding:2px 6px;" onchange="loadPendingOrdersForInvoiceModal()">
+            <input type="date" id="inv-orders-to" class="form-control"
+              style="min-height:32px; font-size:12px; width:130px; padding:2px 6px;"
+              onchange="loadPendingOrdersForInvoiceModal()">
             <label style="font-size:11px; display:flex; align-items:center; gap:5px; cursor:pointer; margin-left:auto;">
-              <input type="checkbox" id="inv-include-invoiced" onchange="loadPendingOrdersForInvoiceModal()"> Incluir ya facturados
+              <input type="checkbox" id="inv-include-invoiced" onchange="loadPendingOrdersForInvoiceModal()"> Incluir ya
+              facturados
             </label>
           </div>
         </div>
 
         <!-- Lista de Pedidos Asociables -->
-        <div style="background:#fff; border:1px solid var(--cream-200); border-radius:var(--radius-md); padding:10px 12px; margin-bottom:12px;">
+        <div
+          style="background:#fff; border:1px solid var(--cream-200); border-radius:var(--radius-md); padding:10px 12px; margin-bottom:12px;">
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-            <span style="font-weight:700; font-size:13px; color:var(--primary-900);"><i class="ti ti-clipboard-check"></i> Pedidos a Facturar</span>
-            <button type="button" class="btn btn-secondary btn-sm" style="min-height:28px; padding:2px 8px; font-size:11px;" onclick="toggleAllInvoiceOrders(true)">Seleccionar Todos</button>
+            <span style="font-weight:700; font-size:13px; color:var(--primary-900);"><i
+                class="ti ti-clipboard-check"></i> Pedidos a Facturar</span>
+            <button type="button" class="btn btn-secondary btn-sm"
+              style="min-height:28px; padding:2px 8px; font-size:11px;"
+              onclick="toggleAllInvoiceOrders(true)">Seleccionar Todos</button>
           </div>
-          <div id="inv-orders-checklist" style="max-height:190px; overflow-y:auto; display:flex; flex-direction:column; gap:6px;">
-            <div style="text-align:center; padding:16px; font-size:12px; color:var(--cream-500);">Selecciona un cliente o asociación para cargar sus pedidos.</div>
+          <div id="inv-orders-checklist"
+            style="max-height:190px; overflow-y:auto; display:flex; flex-direction:column; gap:6px;">
+            <div style="text-align:center; padding:16px; font-size:12px; color:var(--cream-500);">Selecciona un cliente
+              o asociación para cargar sus pedidos.</div>
           </div>
         </div>
 
         <!-- Datos del Receptor en la Factura -->
-        <div style="background:var(--cream-50); border:1px solid var(--cream-200); border-radius:var(--radius-md); padding:10px 12px; margin-bottom:12px;">
-          <div style="font-weight:700; font-size:12px; color:var(--cream-800); margin-bottom:8px; text-transform:uppercase;"><i class="ti ti-user-check"></i> Datos del Receptor (para PDF, Correo y WhatsApp)</div>
+        <div
+          style="background:var(--cream-50); border:1px solid var(--cream-200); border-radius:var(--radius-md); padding:10px 12px; margin-bottom:12px;">
+          <div
+            style="font-weight:700; font-size:12px; color:var(--cream-800); margin-bottom:8px; text-transform:uppercase;">
+            <i class="ti ti-user-check"></i> Datos del Receptor (para PDF, Correo y WhatsApp)</div>
           <div style="display:grid; grid-template-columns: 1.3fr 0.7fr; gap:8px; margin-bottom:8px;">
             <div>
               <label class="form-label" style="font-size:11px; margin-bottom:3px;">Nombre / Razón Social *</label>
-              <input type="text" id="inv-rec-name" class="form-control" style="min-height:36px; font-size:13px;" required>
+              <input type="text" id="inv-rec-name" class="form-control" style="min-height:36px; font-size:13px;"
+                required>
             </div>
             <div>
               <label class="form-label" style="font-size:11px; margin-bottom:3px;">Cédula / ID (Opcional)</label>
-              <input type="text" id="inv-rec-taxid" class="form-control" style="min-height:36px; font-size:13px;" placeholder="Ej: 3-002-...">
+              <input type="text" id="inv-rec-taxid" class="form-control" style="min-height:36px; font-size:13px;"
+                placeholder="Ej: 3-002-...">
             </div>
           </div>
           <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px;">
             <div>
               <label class="form-label" style="font-size:11px; margin-bottom:3px;">Teléfono / WhatsApp</label>
-              <input type="text" id="inv-rec-phone" class="form-control" style="min-height:36px; font-size:13px;" placeholder="+506 8888-0000">
+              <input type="text" id="inv-rec-phone" class="form-control" style="min-height:36px; font-size:13px;"
+                placeholder="+506 8888-0000">
             </div>
             <div>
               <label class="form-label" style="font-size:11px; margin-bottom:3px;">Correo Electrónico</label>
-              <input type="email" id="inv-rec-email" class="form-control" style="min-height:36px; font-size:13px;" placeholder="correo@ejemplo.com">
+              <input type="email" id="inv-rec-email" class="form-control" style="min-height:36px; font-size:13px;"
+                placeholder="correo@ejemplo.com">
             </div>
           </div>
           <input type="hidden" id="inv-rec-address" value="">
         </div>
 
         <!-- Detalles del Cobro -->
-        <div style="background:var(--cream-100); border:1px solid var(--cream-200); border-radius:var(--radius-md); padding:12px; margin-bottom:12px;">
-          <div style="font-weight:700; font-size:12px; color:var(--primary-900); margin-bottom:8px; text-transform:uppercase;"><i class="ti ti-cash"></i> Detalles del Cobro</div>
-          <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap:8px; margin-bottom:8px;">
+        <div
+          style="background:var(--cream-100); border:1px solid var(--cream-200); border-radius:var(--radius-md); padding:12px; margin-bottom:12px;">
+          <div
+            style="font-weight:700; font-size:12px; color:var(--primary-900); margin-bottom:8px; text-transform:uppercase;">
+            <i class="ti ti-cash"></i> Detalles del Cobro</div>
+          <div
+            style="display:grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap:8px; margin-bottom:8px;">
             <div>
               <label class="form-label" style="font-size:11px; margin-bottom:3px;">Fecha Emisión *</label>
-              <input type="date" id="inv-issue-date" class="form-control" style="min-height:36px; font-size:12px;" required>
+              <input type="date" id="inv-issue-date" class="form-control" style="min-height:36px; font-size:12px;"
+                required>
             </div>
             <div>
               <label class="form-label" style="font-size:11px; margin-bottom:3px;">Condición de Venta</label>
-              <select id="inv-sale-condition" class="form-control" style="min-height:36px; font-size:12px;" onchange="onInvoiceSaleConditionChange()">
+              <select id="inv-sale-condition" class="form-control" style="min-height:36px; font-size:12px;"
+                onchange="onInvoiceSaleConditionChange()">
                 <option value="CONTADO">Contado</option>
                 <option value="CREDITO">Crédito</option>
                 <option value="CONTRA_ENTREGA">Contra Entrega</option>
@@ -1815,39 +2066,48 @@
             </div>
           </div>
 
-          <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap:8px; margin-bottom:8px;">
+          <div
+            style="display:grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap:8px; margin-bottom:8px;">
             <div>
               <label class="form-label" style="font-size:11px; margin-bottom:3px;">Descuento (₡)</label>
-              <input type="number" id="inv-discount-input" class="form-control" style="min-height:36px; font-size:12px;" min="0" step="any" value="0" oninput="recalculateInvoicePreviewTotals()">
+              <input type="number" id="inv-discount-input" class="form-control" style="min-height:36px; font-size:12px;"
+                min="0" step="any" value="0" oninput="recalculateInvoicePreviewTotals()">
             </div>
             <div>
               <label class="form-label" style="font-size:11px; margin-bottom:3px;">IVA / Impuesto (%)</label>
-              <input type="number" id="inv-tax-pct-input" class="form-control" style="min-height:36px; font-size:12px;" min="0" max="100" step="0.1" value="0" oninput="recalculateInvoicePreviewTotals()">
+              <input type="number" id="inv-tax-pct-input" class="form-control" style="min-height:36px; font-size:12px;"
+                min="0" max="100" step="0.1" value="0" oninput="recalculateInvoicePreviewTotals()">
             </div>
             <div>
               <label class="form-label" style="font-size:11px; margin-bottom:3px;">Abonado / Pagado (₡)</label>
-              <input type="number" id="inv-paid-input" class="form-control" style="min-height:36px; font-size:12px;" min="0" step="any" value="0" oninput="recalculateInvoicePreviewTotals()">
+              <input type="number" id="inv-paid-input" class="form-control" style="min-height:36px; font-size:12px;"
+                min="0" step="any" value="0" oninput="recalculateInvoicePreviewTotals()">
             </div>
             <div id="inv-assoc-comm-group" style="display:none;">
               <label class="form-label" style="font-size:11px; margin-bottom:3px;">Retribución Asoc. (%)</label>
-              <input type="number" id="inv-comm-pct-input" class="form-control" style="min-height:36px; font-size:12px;" min="0" max="100" step="0.1" value="10" oninput="recalculateInvoicePreviewTotals()">
+              <input type="number" id="inv-comm-pct-input" class="form-control" style="min-height:36px; font-size:12px;"
+                min="0" max="100" step="0.1" value="10" oninput="recalculateInvoicePreviewTotals()">
             </div>
           </div>
 
           <div id="inv-deduct-comm-wrapper" style="display:none; margin-bottom:8px;">
-            <label style="font-size:12px; display:flex; align-items:center; gap:6px; cursor:pointer; color:#1e40af; font-weight:600;">
+            <label
+              style="font-size:12px; display:flex; align-items:center; gap:6px; cursor:pointer; color:#1e40af; font-weight:600;">
               <input type="checkbox" id="inv-deduct-comm-checkbox" checked onchange="recalculateInvoicePreviewTotals()">
               Deducir automáticamente el % de retribución de la Asociación del total a cobrar
             </label>
           </div>
 
           <div class="form-group" style="margin-bottom:8px;">
-            <label class="form-label" style="font-size:11px; margin-bottom:3px;">Detalles / Instrucciones de Cobro (SINPE, cuenta IBAN, referencia...)</label>
-            <input type="text" id="inv-notes-input" class="form-control" style="min-height:36px; font-size:12px;" placeholder="Ej: SINPE Móvil al 8888-1234 • Indicar número de factura en el detalle">
+            <label class="form-label" style="font-size:11px; margin-bottom:3px;">Detalles / Instrucciones de Cobro
+              (SINPE, cuenta IBAN, referencia...)</label>
+            <input type="text" id="inv-notes-input" class="form-control" style="min-height:36px; font-size:12px;"
+              placeholder="Ej: SINPE Móvil al 8888-1234 • Indicar número de factura en el detalle">
           </div>
 
           <!-- Totales en vivo -->
-          <div id="inv-live-totals" style="background:#fff; border:1px solid var(--primary-200); border-radius:var(--radius-sm); padding:10px 12px; font-size:12px;">
+          <div id="inv-live-totals"
+            style="background:#fff; border:1px solid var(--primary-200); border-radius:var(--radius-sm); padding:10px 12px; font-size:12px;">
             <!-- Se llena dinámicamente -->
           </div>
         </div>
@@ -1872,11 +2132,14 @@
         <button class="btn-close-modal" onclick="closeModal('modal-invoice-preview')">&times;</button>
       </div>
       <div style="overflow-y:auto; flex:1; padding:4px 2px; background:#e2e8f0; border-radius:var(--radius-md);">
-        <div id="invoice-document-content" style="background:#ffffff; color:#0f172a; padding:24px; margin:8px auto; max-width:700px; border-radius:8px; box-shadow:0 4px 16px rgba(15,23,42,0.12); font-family:'Outfit', sans-serif;">
+        <div id="invoice-document-content"
+          style="background:#ffffff; color:#0f172a; padding:24px; margin:8px auto; max-width:700px; border-radius:8px; box-shadow:0 4px 16px rgba(15,23,42,0.12); font-family:'Outfit', sans-serif;">
           <!-- Se genera dinámicamente -->
         </div>
       </div>
-      <div id="invoice-recipient-strip" style="font-size:12px; color:var(--cream-700); background:var(--cream-100); border:1px solid var(--cream-200); border-radius:var(--radius-sm); padding:8px 12px; margin-top:10px; display:flex; flex-wrap:wrap; gap:12px; align-items:center;"></div>
+      <div id="invoice-recipient-strip"
+        style="font-size:12px; color:var(--cream-700); background:var(--cream-100); border:1px solid var(--cream-200); border-radius:var(--radius-sm); padding:8px 12px; margin-top:10px; display:flex; flex-wrap:wrap; gap:12px; align-items:center;">
+      </div>
       <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap:8px; margin-top:10px;">
         <button class="btn btn-primary" id="btn-download-invoice-pdf" onclick="downloadInvoicePDF()">
           <i class="ti ti-file-type-pdf"></i> Descargar PDF
@@ -1887,7 +2150,8 @@
         <button class="btn btn-secondary" id="btn-share-invoice-email" onclick="shareInvoiceEmail()">
           <i class="ti ti-mail"></i> Enviar Correo
         </button>
-        <button class="btn btn-accent" id="btn-share-invoice-whatsapp" onclick="shareInvoiceWhatsApp()" style="background:#dcfce7; color:#166534; border-color:#86efac;">
+        <button class="btn btn-accent" id="btn-share-invoice-whatsapp" onclick="shareInvoiceWhatsApp()"
+          style="background:#dcfce7; color:#166534; border-color:#86efac;">
           <i class="ti ti-brand-whatsapp"></i> WhatsApp
         </button>
       </div>
@@ -1898,8 +2162,9 @@
   <!-- Firebase SDK Compat -->
   <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
-  <script src="js/api.js?v=14"></script>
-  <script src="js/ui.js?v=14"></script>
-  <script src="js/app.js?v=14"></script>
+  <script src="js/api.js?v=15"></script>
+  <script src="js/ui.js?v=15"></script>
+  <script src="js/app.js?v=15"></script>
 </body>
+
 </html>
