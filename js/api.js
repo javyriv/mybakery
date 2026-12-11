@@ -19,6 +19,9 @@ firebase.initializeApp(firebaseConfig);
 const _fireDb = firebase.database();
 const ROOT    = 'dulcementa';
 
+// Control de descuento de inventario desactivado temporalmente a solicitud del usuario
+const INVENTORY_CONTROL_ENABLED = false;
+
 // ─── Control de inicialización de datos en Firebase ─────────────────
 let _seedPromise = null;
 function ensureDatabaseReady() {
@@ -680,12 +683,169 @@ const API = {
   },
 
   // ── Clientes ─────────────────────────────────────────────────────
-  async getCustomers()       { return DB.getList('customers'); },
+  async getCustomers() {
+    const [customers, orders] = await Promise.all([DB.getList('customers'), DB.getList('orders')]);
+    const list = customers.map(c => {
+      const cOrders = orders.filter(o => String(o.customer_id) === String(c.id));
+      const activeOrders = cOrders.filter(o => o.status !== 'CANCELADO');
+      const totalPurchases = Math.round(activeOrders.reduce((s, o) => s + (parseFloat(o.total_amount) || 0), 0) * 100) / 100;
+      const totalPaid = Math.round(activeOrders.reduce((s, o) => s + (parseFloat(o.total_paid) || 0), 0) * 100) / 100;
+      const pendingBalance = Math.round(activeOrders.reduce((s, o) => s + Math.max(0, (parseFloat(o.total_amount) || 0) - (parseFloat(o.total_paid) || 0)), 0) * 100) / 100;
+      return {
+        ...c,
+        total_orders: cOrders.length,
+        total_purchases: totalPurchases,
+        total_paid: totalPaid,
+        pending_balance: pendingBalance
+      };
+    });
+    list.sort((a, b) => {
+      if (b.pending_balance !== a.pending_balance) return b.pending_balance - a.pending_balance;
+      return (a.name || '').localeCompare(b.name || '');
+    });
+    return list;
+  },
   async getCustomer(id) {
     const all = await DB.getList('customers');
     const c = all.find(x => x.id == id);
     if (!c) throw new Error('Cliente no encontrado');
     return c;
+  },
+  async getCustomerStatus(params = {}) {
+    const { customer_id, period, start_date, end_date, date, debt_filter } = params || {};
+    const today = DB.today();
+    const [customers, allOrders, allItems, allProducts, allPayments] = await Promise.all([
+      DB.getList('customers'),
+      DB.getList('orders'),
+      DB.getList('order_items'),
+      DB.getList('products'),
+      DB.getList('payments')
+    ]);
+
+    const customersList = customer_id
+      ? customers.filter(c => String(c.id) === String(customer_id))
+      : [...customers];
+
+    let filteredOrders = allOrders.filter(o => {
+      if (customer_id && String(o.customer_id) !== String(customer_id)) return false;
+      const d = o.delivery_date || '';
+      if (date) return d === date;
+      if (start_date && end_date) return d >= start_date && d <= end_date;
+      if (start_date) return d >= start_date;
+      if (end_date) return d <= end_date;
+      if (period === 'today') return d === today;
+      if (period === 'week') return d >= DB.dayOffset(-7);
+      if (period === 'month') {
+        const now = new Date();
+        const y = now.getFullYear(), m = now.getMonth() + 1;
+        const firstDay = `${y}-${String(m).padStart(2, '0')}-01`;
+        const lastDay = `${y}-${String(m).padStart(2, '0')}-${String(new Date(y, m, 0).getDate()).padStart(2, '0')}`;
+        return d >= firstDay && d <= lastDay;
+      }
+      if (period === 'prev_month') {
+        const now = new Date();
+        const prev = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+        const py = prev.getFullYear(), pm = prev.getMonth() + 1;
+        const firstDay = `${py}-${String(pm).padStart(2, '0')}-01`;
+        const lastDay = `${py}-${String(pm).padStart(2, '0')}-${String(new Date(py, pm, 0).getDate()).padStart(2, '0')}`;
+        return d >= firstDay && d <= lastDay;
+      }
+      return true;
+    });
+
+    filteredOrders = filteredOrders.map(o => {
+      const c = customers.find(x => String(x.id) === String(o.customer_id));
+      const items = allItems.filter(it => String(it.order_id) === String(o.id)).map(it => {
+        const prod = allProducts.find(p => String(p.id) === String(it.product_id));
+        return { ...it, product_name: prod ? prod.name : '—' };
+      });
+      const payments = allPayments
+        .filter(p => String(p.order_id) === String(o.id))
+        .map(p => ({ ...p, order_number: o.order_number, delivery_date: o.delivery_date }))
+        .sort((a, b) => (b.payment_date || '').localeCompare(a.payment_date || ''));
+      const totalAmt = parseFloat(o.total_amount) || 0;
+      const totalPd = parseFloat(o.total_paid) || 0;
+      return {
+        ...o,
+        balance: Math.round((totalAmt - totalPd) * 100) / 100,
+        customer_name: c ? c.name : '—',
+        customer_phone: c ? c.phone : '',
+        items,
+        payments
+      };
+    });
+
+    filteredOrders.sort((a, b) => {
+      if ((a.delivery_date || '') !== (b.delivery_date || '')) return (b.delivery_date || '').localeCompare(a.delivery_date || '');
+      if ((a.delivery_time || '') !== (b.delivery_time || '')) return (b.delivery_time || '').localeCompare(a.delivery_time || '');
+      return b.id - a.id;
+    });
+
+    let customerSummaries = customersList.map(c => {
+      const cOrders = filteredOrders.filter(o => String(o.customer_id) === String(c.id) && o.status !== 'CANCELADO');
+      const totalOrders = cOrders.length;
+      const totalPurchases = Math.round(cOrders.reduce((s, o) => s + (parseFloat(o.total_amount) || 0), 0) * 100) / 100;
+      const totalPaid = Math.round(cOrders.reduce((s, o) => s + (parseFloat(o.total_paid) || 0), 0) * 100) / 100;
+      const pendingBalance = Math.round(cOrders.reduce((s, o) => s + Math.max(0, (parseFloat(o.total_amount) || 0) - (parseFloat(o.total_paid) || 0)), 0) * 100) / 100;
+      const orderDates = [...new Set(cOrders.map(o => o.delivery_date).filter(Boolean))];
+      const unpaidOrders = cOrders.filter(o => ((parseFloat(o.total_amount) || 0) - (parseFloat(o.total_paid) || 0)) > 0.01);
+      const unpaidDates = unpaidOrders.map(o => ({
+        order_id: o.id,
+        order_number: o.order_number,
+        delivery_date: o.delivery_date,
+        total_amount: o.total_amount,
+        total_paid: o.total_paid,
+        balance: Math.round(((parseFloat(o.total_amount) || 0) - (parseFloat(o.total_paid) || 0)) * 100) / 100
+      }));
+      return {
+        id: c.id,
+        name: c.name,
+        phone: c.phone || '',
+        email: c.email || '',
+        address: c.address || '',
+        notes: c.notes || '',
+        total_orders: totalOrders,
+        total_purchases: totalPurchases,
+        total_paid: totalPaid,
+        pending_balance: pendingBalance,
+        order_dates: orderDates,
+        unpaid_orders_count: unpaidOrders.length,
+        unpaid_dates: unpaidDates
+      };
+    });
+
+    if (debt_filter === 'with_debt') {
+      customerSummaries = customerSummaries.filter(c => c.pending_balance > 0.01);
+    } else if (debt_filter === 'paid') {
+      customerSummaries = customerSummaries.filter(c => c.total_orders > 0 && c.pending_balance <= 0.01);
+    }
+
+    customerSummaries.sort((a, b) => {
+      if (b.pending_balance !== a.pending_balance) return b.pending_balance - a.pending_balance;
+      if (b.total_purchases !== a.total_purchases) return b.total_purchases - a.total_purchases;
+      return (a.name || '').localeCompare(b.name || '');
+    });
+
+    const summary = {
+      total_customers: customerSummaries.length,
+      customers_with_orders: customerSummaries.filter(c => c.total_orders > 0).length,
+      customers_with_debt: customerSummaries.filter(c => c.pending_balance > 0.01).length,
+      total_orders: customerSummaries.reduce((s, c) => s + c.total_orders, 0),
+      total_purchases: Math.round(customerSummaries.reduce((s, c) => s + c.total_purchases, 0) * 100) / 100,
+      total_paid: Math.round(customerSummaries.reduce((s, c) => s + c.total_paid, 0) * 100) / 100,
+      pending_balance: Math.round(customerSummaries.reduce((s, c) => s + c.pending_balance, 0) * 100) / 100
+    };
+
+    const res = { summary, customers: customerSummaries };
+    if (customer_id) {
+      res.selected_customer = customerSummaries[0] || null;
+      res.orders = filteredOrders;
+      const flatPayments = [];
+      filteredOrders.forEach(o => (o.payments || []).forEach(p => flatPayments.push(p)));
+      flatPayments.sort((a, b) => (b.payment_date || '').localeCompare(a.payment_date || ''));
+      res.payments = flatPayments;
+    }
+    return res;
   },
   async createCustomer(data) {
     const all = await DB.getList('customers');
@@ -737,6 +897,7 @@ const API = {
     });
     if (params.status)         result = result.filter(o => o.status === params.status);
     if (params.payment_status) result = result.filter(o => o.payment_status === params.payment_status);
+    if (params.customer_id)    result = result.filter(o => String(o.customer_id) === String(params.customer_id));
     if (params.date)                      result = result.filter(o => o.delivery_date === params.date);
     else if (params.start_date && params.end_date) result = result.filter(o => o.delivery_date >= params.start_date && o.delivery_date <= params.end_date);
     else if (params.start_date)           result = result.filter(o => o.delivery_date >= params.start_date);
@@ -747,7 +908,7 @@ const API = {
     else if (params.period === 'history' || params.period === 'past') result = result.filter(o => o.delivery_date < today);
 
     result.sort((a, b) => {
-      if (params.start_date || params.end_date || params.period === 'history' || params.period === 'past' || params.period === 'all') {
+      if (params.start_date || params.end_date || params.customer_id || params.period === 'history' || params.period === 'past' || params.period === 'all') {
         if (a.delivery_date !== b.delivery_date) return b.delivery_date.localeCompare(a.delivery_date);
         if ((a.delivery_time || '') !== (b.delivery_time || '')) return (b.delivery_time || '').localeCompare(a.delivery_time || '');
         return b.id - a.id;
@@ -822,7 +983,7 @@ const API = {
       total_amount: Math.round(totalAmount * 100) / 100,
       total_cost: Math.round(totalCost * 100) / 100,
       total_paid: initAmt,
-      inventory_deducted: deduct_inventory_now ? 1 : 0,
+      inventory_deducted: (INVENTORY_CONTROL_ENABLED && deduct_inventory_now) ? 1 : 0,
       notes: notes || '',
       created_at: DB.now(),
       updated_at: DB.now()
@@ -856,7 +1017,7 @@ const API = {
       writes.push(DB.setList('payments', allPayments));
     }
 
-    if (deduct_inventory_now) {
+    if (INVENTORY_CONTROL_ENABLED && deduct_inventory_now) {
       const updIngs = await _deductOrderInventory(newOrderId, orderNum, orderItemsSaved, allProducts, allRecipes, allIngredients);
       writes.push(DB.setList('ingredients', updIngs));
     }
@@ -873,17 +1034,21 @@ const API = {
     if (oIdx < 0) throw new Error('Pedido no encontrado');
     const o = orders[oIdx];
     let updIngs = ingredients;
-    if (['EN_PREPARACION', 'LISTO', 'ENTREGADO'].includes(status) && o.inventory_deducted === 0) {
-      updIngs = await _deductOrderInventory(id, o.order_number, items, products, recipes, ingredients);
-      orders[oIdx].inventory_deducted = 1;
-    }
-    if (status === 'CANCELADO' && o.inventory_deducted === 1) {
-      updIngs = await _restoreOrderInventory(id, o.order_number, items, products, recipes, ingredients);
-      orders[oIdx].inventory_deducted = 0;
+    if (INVENTORY_CONTROL_ENABLED) {
+      if (['EN_PREPARACION', 'LISTO', 'ENTREGADO'].includes(status) && o.inventory_deducted === 0) {
+        updIngs = await _deductOrderInventory(id, o.order_number, items, products, recipes, ingredients);
+        orders[oIdx].inventory_deducted = 1;
+      }
+      if (status === 'CANCELADO' && o.inventory_deducted === 1) {
+        updIngs = await _restoreOrderInventory(id, o.order_number, items, products, recipes, ingredients);
+        orders[oIdx].inventory_deducted = 0;
+      }
     }
     orders[oIdx].status = status;
     orders[oIdx].updated_at = DB.now();
-    await Promise.all([DB.setList('orders', orders), DB.setList('ingredients', updIngs)]);
+    const statusWrites = [DB.setList('orders', orders)];
+    if (INVENTORY_CONTROL_ENABLED) statusWrites.push(DB.setList('ingredients', updIngs));
+    await Promise.all(statusWrites);
     return { message: `Estado actualizado a ${status}`, order: orders[oIdx] };
   },
 
@@ -906,14 +1071,16 @@ const API = {
     const [orders, allItems, payments, allProducts, allRecipes, allIngredients] = await Promise.all([DB.getList('orders'), DB.getList('order_items'), DB.getList('payments'), DB.getList('products'), DB.getList('recipes'), DB.getList('ingredients')]);
     const o = orders.find(x => x.id == id);
     if (!o) throw new Error('Pedido no encontrado');
-    let updIngs = allIngredients;
-    if (o.inventory_deducted === 1) updIngs = await _restoreOrderInventory(id, o.order_number, allItems, allProducts, allRecipes, allIngredients);
-    await Promise.all([
+    const deleteWrites = [
       DB.setList('orders',      orders.filter(x => x.id != id)),
       DB.setList('order_items', allItems.filter(i => i.order_id != id)),
-      DB.setList('payments',    payments.filter(p => p.order_id != id)),
-      DB.setList('ingredients', updIngs)
-    ]);
+      DB.setList('payments',    payments.filter(p => p.order_id != id))
+    ];
+    if (INVENTORY_CONTROL_ENABLED && o.inventory_deducted === 1) {
+      const updIngs = await _restoreOrderInventory(id, o.order_number, allItems, allProducts, allRecipes, allIngredients);
+      deleteWrites.push(DB.setList('ingredients', updIngs));
+    }
+    await Promise.all(deleteWrites);
     return { message: `Pedido #${o.order_number} eliminado con éxito` };
   },
 

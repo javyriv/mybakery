@@ -53,6 +53,11 @@ function switchView(viewName, filterParam = null) {
     }
   }
 
+  if (viewName === 'inventory') {
+    // Sección de inventario oculta temporalmente; redirigir a Recetas & Costos
+    viewName = 'production';
+  }
+
   AppState.currentView = viewName;
 
   // Actualizar visibilidad de secciones
@@ -73,53 +78,70 @@ function switchView(viewName, filterParam = null) {
   // Ejecutar cargadores específicos por vista
   if (viewName === 'dashboard') loadDashboard();
   if (viewName === 'production') loadProductionView();
-  if (viewName === 'inventory') {
-    if (filterParam) filterInventoryCategory(filterParam);
-    else renderInventoryList();
-  }
   if (viewName === 'orders') {
-    if (filterParam) filterOrdersPeriod(filterParam);
-    else loadOrders();
+    populateOrdersCustomerFilter();
+    if (filterParam && typeof filterParam === 'object' && filterParam.customerId) {
+      const custSel = document.getElementById('orders-customer-filter');
+      if (custSel) custSel.value = String(filterParam.customerId);
+      filterOrdersPeriod('all');
+    } else if (filterParam) {
+      filterOrdersPeriod(filterParam);
+    } else {
+      loadOrders();
+    }
   }
-  if (viewName === 'customers') renderCustomersList();
+  if (viewName === 'customers') {
+    refreshCustomersState().then(() => {
+      populateCustomerStatusSelect();
+      renderCustomersList();
+      if (filterParam === 'status') {
+        switchCustomersSubTab('status');
+      } else if (filterParam && typeof filterParam === 'object' && filterParam.statusCustomerId) {
+        openCustomerStatusDetail(filterParam.statusCustomerId);
+      } else if (filterParam === 'status_debt') {
+        switchCustomersSubTab('status', { debtFilter: 'with_debt', period: 'all' });
+      } else {
+        switchCustomersSubTab('directory');
+      }
+    });
+  }
   if (viewName === 'metrics') loadMetrics(AppState.metricsPeriod);
   if (viewName === 'users') loadUsers();
 
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
+function openCustomersStatusWithDebt() {
+  switchView('customers', 'status_debt');
+}
+
 // Cargar y refrescar Dashboard
 async function loadDashboard() {
   try {
-    const [metrics, alerts, todayOrders] = await Promise.all([
+    const [metrics, todayOrders] = await Promise.all([
       API.getMetrics('month'),
-      API.getInventoryAlerts(),
-      API.getOrders({ period: 'today' })
+      API.getOrders({ period: 'today' }),
+      refreshCustomersState()
     ]);
 
     AppState.orders = todayOrders;
 
-    // Resumen en header y badge
+    // Alertas de inventario ocultas mientras el control de inventario está desactivado
     const alertCountBadge = document.getElementById('header-alert-count');
-    if (alerts.length > 0) {
-      alertCountBadge.textContent = alerts.length;
-      alertCountBadge.style.display = 'flex';
-      document.getElementById('dashboard-stock-alert').style.display = 'flex';
-      document.getElementById('dashboard-stock-alert-text').textContent = 
-        `Hay ${alerts.length} insumo(s) bajo el stock mínimo de seguridad (${alerts.map(a => a.name).slice(0, 3).join(', ')}...)`;
-    } else {
-      alertCountBadge.style.display = 'none';
-      document.getElementById('dashboard-stock-alert').style.display = 'none';
-    }
+    const stockAlertBanner = document.getElementById('dashboard-stock-alert');
+    if (alertCountBadge) alertCountBadge.style.display = 'none';
+    if (stockAlertBanner) stockAlertBanner.style.display = 'none';
 
     // Estadísticas
     const pendingToday = todayOrders.filter(o => o.status !== 'ENTREGADO' && o.status !== 'CANCELADO');
+    const customersWithDebt = (AppState.customers || []).filter(c => (parseFloat(c.pending_balance) || 0) > 0.01).length;
     document.getElementById('stat-orders-today').textContent = todayOrders.length;
     document.getElementById('stat-orders-today-sub').textContent = `${pendingToday.length} pendientes de entrega`;
     document.getElementById('stat-receivables').textContent = UI.formatCurrency(metrics.summary.global_receivables);
     document.getElementById('stat-month-sales').textContent = UI.formatCurrency(metrics.summary.total_revenue);
     document.getElementById('stat-month-orders').textContent = `${metrics.summary.total_orders} pedidos`;
-    document.getElementById('stat-low-stock-count').textContent = alerts.length;
+    const debtCountEl = document.getElementById('stat-customers-debt-count');
+    if (debtCountEl) debtCountEl.textContent = customersWithDebt;
 
     // Lista de entregas de hoy
     const listEl = document.getElementById('dashboard-today-orders-list');
@@ -180,18 +202,8 @@ async function runProductionProjection() {
 
     const badgeEl = document.getElementById('proj-stock-status-badge');
     const executeBtn = document.getElementById('btn-execute-production');
-
-    if (plan.has_shortage) {
-      badgeEl.className = 'badge badge-danger';
-      badgeEl.innerHTML = '<i class="ti ti-alert-circle"></i> Insumos Insuficientes';
-      executeBtn.innerHTML = '<i class="ti ti-alert-triangle"></i> Descontar Insumos (Faltan Materiales)';
-      executeBtn.className = 'btn btn-danger btn-block';
-    } else {
-      badgeEl.className = 'badge badge-success';
-      badgeEl.innerHTML = '<i class="ti ti-check"></i> Stock Disponible';
-      executeBtn.innerHTML = '<i class="ti ti-flame"></i> Ejecutar Producción / Descontar Insumos';
-      executeBtn.className = 'btn btn-primary btn-block';
-    }
+    if (badgeEl) badgeEl.style.display = 'none';
+    if (executeBtn) executeBtn.style.display = 'none';
 
     const tableEl = document.getElementById('proj-ingredients-table');
     tableEl.innerHTML = plan.ingredients.map(ing => `
@@ -199,13 +211,11 @@ async function runProductionProjection() {
         <div>
           <strong>${ing.name}</strong>
           <div style="font-size:11px; color:var(--cream-700);">
-            Requerido: <strong>${ing.required_quantity} ${ing.unit}</strong> | Stock: ${ing.current_stock} ${ing.unit}
+            Requerido: <strong>${ing.required_quantity} ${ing.unit}</strong> • Costo unit.: ${UI.formatCurrency(ing.unit_cost)}/${ing.unit}
           </div>
         </div>
-        <div>
-          ${ing.is_enough 
-            ? '<span class="badge badge-success">Suficiente</span>' 
-            : `<span class="badge badge-danger">Faltan ${ing.shortage} ${ing.unit}</span>`}
+        <div style="font-weight:700; color:var(--primary-900);">
+          ${UI.formatCurrency(ing.total_cost)}
         </div>
       </div>
     `).join('');
@@ -274,7 +284,7 @@ function renderProductsList() {
           <i class="ti ti-copy"></i> Copiar
         </button>
         <button class="btn btn-secondary btn-sm" onclick="quickSelectProductForProjection('${p.id}')">
-          <i class="ti ti-flame"></i> Hornear
+          <i class="ti ti-scale"></i> Proyectar
         </button>
         ${p.ingredients_count > 0 ? `
         <button class="btn btn-secondary btn-sm" title="Vaciar ingredientes de la receta" onclick="confirmDeleteRecipe('${p.id}', '${escapeQuotes(p.name)}')">
@@ -514,6 +524,8 @@ function openEditIngredientModal(ingredientId) {
 
   document.getElementById('form-new-ingredient').reset();
   document.getElementById('ing-edit-id').value = item.id;
+  const fromRecEl = document.getElementById('ing-from-recipe');
+  if (fromRecEl) fromRecEl.value = 'false';
   document.getElementById('modal-ingredient-title').innerHTML = '<i class="ti ti-edit"></i> Editar Insumo';
   document.getElementById('btn-save-ingredient').innerHTML = '<i class="ti ti-check"></i> Actualizar Insumo';
 
@@ -527,9 +539,57 @@ function openEditIngredientModal(ingredientId) {
   UI.openModal('modal-new-ingredient');
 }
 
-// Eliminar insumo del inventario
+// ==================== CATÁLOGO DE INSUMOS PARA RECETAS (SIN CONTROL DE STOCK) ====================
+async function openIngredientsCatalogModal() {
+  await refreshInventoryState();
+  const searchEl = document.getElementById('catalog-ing-search');
+  if (searchEl) searchEl.value = '';
+  renderIngredientsCatalogModal();
+  UI.openModal('modal-ingredients-catalog');
+}
+
+function renderIngredientsCatalogModal() {
+  const container = document.getElementById('ingredients-catalog-list');
+  if (!container) return;
+
+  const search = (document.getElementById('catalog-ing-search')?.value || '').trim().toLowerCase();
+  let list = AppState.ingredients || [];
+  if (search) {
+    list = list.filter(i =>
+      (i.name || '').toLowerCase().includes(search) ||
+      (i.category || '').toLowerCase().includes(search) ||
+      (i.unit || '').toLowerCase().includes(search)
+    );
+  }
+
+  if (list.length === 0) {
+    container.innerHTML = '<div style="text-align:center; padding:24px; color:var(--cream-500);">No se encontraron insumos registrados.</div>';
+    return;
+  }
+
+  container.innerHTML = list.map(item => `
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; background:#fff; border:1px solid var(--cream-200); border-radius:var(--radius-sm); padding:10px 12px;">
+      <div>
+        <div style="font-weight:700; font-size:14px; color:var(--cream-900);">${item.name}</div>
+        <div style="font-size:12px; color:var(--cream-600);">
+          ${item.category || 'Otros'} • Unidad: <strong>${item.unit}</strong> • Costo: <strong style="color:var(--primary-800);">${UI.formatCurrency(item.cost_per_unit)} / ${item.unit}</strong>
+        </div>
+      </div>
+      <div style="display:flex; gap:6px; flex-shrink:0;">
+        <button class="btn btn-secondary btn-sm" title="Editar Insumo" onclick="openEditIngredientModal(${item.id})">
+          <i class="ti ti-edit"></i> Editar
+        </button>
+        <button class="btn btn-danger btn-sm btn-icon" style="width:36px; min-height:36px;" title="Eliminar Insumo" onclick="confirmDeleteIngredient(${item.id}, '${escapeQuotes(item.name)}')">
+          <i class="ti ti-trash"></i>
+        </button>
+      </div>
+    </div>
+  `).join('');
+}
+
+// Eliminar insumo del catálogo
 async function confirmDeleteIngredient(ingredientId, name) {
-  if (!confirm(`¿Estás seguro de eliminar el insumo '${name}' del inventario?`)) {
+  if (!confirm(`¿Estás seguro de eliminar el insumo '${name}' del catálogo?`)) {
     return;
   }
 
@@ -538,6 +598,7 @@ async function confirmDeleteIngredient(ingredientId, name) {
     UI.showToast(res.message, 'success');
     await refreshInventoryState();
     renderInventoryList();
+    renderIngredientsCatalogModal();
     if (AppState.currentView === 'dashboard') loadDashboard();
   } catch (err) {
     if (err.data && err.data.in_recipes) {
@@ -547,6 +608,8 @@ async function confirmDeleteIngredient(ingredientId, name) {
           UI.showToast(resForce.message, 'success');
           await Promise.all([refreshInventoryState(), refreshProductsState()]);
           renderInventoryList();
+          renderIngredientsCatalogModal();
+          if (AppState.currentView === 'production') loadProductionView();
           if (AppState.currentView === 'dashboard') loadDashboard();
         } catch (forceErr) {
           UI.showToast(forceErr.message, 'error');
@@ -559,13 +622,31 @@ async function confirmDeleteIngredient(ingredientId, name) {
 }
 
 // ==================== MÓDULO DE PEDIDOS & AGENDA ====================
+function populateOrdersCustomerFilter() {
+  const select = document.getElementById('orders-customer-filter');
+  if (!select) return;
+  const currentVal = select.value;
+  const sorted = [...(AppState.customers || [])].sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+  select.innerHTML = '<option value="">👤 Cliente: Todos</option>' +
+    sorted.map(c => `<option value="${c.id}">${c.name}${c.phone ? ' (' + c.phone + ')' : ''}</option>`).join('');
+  if (currentVal && sorted.some(c => String(c.id) === String(currentVal))) {
+    select.value = currentVal;
+  }
+}
+
+function viewCustomerOrders(customerId) {
+  switchView('orders', { customerId });
+}
+
 async function loadOrders() {
+  const customerFilter = document.getElementById('orders-customer-filter') ? document.getElementById('orders-customer-filter').value : '';
   const statusFilter = document.getElementById('orders-status-filter').value;
   const paymentFilter = document.getElementById('orders-payment-filter').value;
   const dateFrom = document.getElementById('orders-date-from') ? document.getElementById('orders-date-from').value : '';
   const dateTo = document.getElementById('orders-date-to') ? document.getElementById('orders-date-to').value : '';
 
   const params = {};
+  if (customerFilter) params.customer_id = customerFilter;
   if (statusFilter) params.status = statusFilter;
   if (paymentFilter) params.payment_status = paymentFilter;
 
@@ -644,7 +725,11 @@ function clearOrdersDateFilter() {
 function renderOrdersList() {
   const container = document.getElementById('orders-list-container');
   if (AppState.orders.length === 0) {
-    container.innerHTML = '<div style="text-align:center; padding:30px; color:var(--cream-500);">No hay pedidos en este período o filtro.</div>';
+    const custVal = document.getElementById('orders-customer-filter')?.value || '';
+    const showAllHint = custVal && AppState.ordersPeriod !== 'all'
+      ? `<div style="margin-top:10px;"><button class="btn btn-secondary btn-sm" onclick="filterOrdersPeriod('all')"><i class="ti ti-calendar-stats"></i> Ver todos los pedidos de este cliente</button></div>`
+      : '';
+    container.innerHTML = `<div style="text-align:center; padding:30px; color:var(--cream-500);">No hay pedidos en este período o filtro.${showAllHint}</div>`;
     return;
   }
   container.innerHTML = AppState.orders.map(order => renderOrderCardHtml(order)).join('');
@@ -798,7 +883,6 @@ async function advanceOrderStatus(orderId, newStatus) {
     UI.showToast(res.message, 'success');
     if (AppState.currentView === 'dashboard') loadDashboard();
     else loadOrders();
-    refreshInventoryState();
   } catch (err) {
     UI.showToast(err.message, 'error');
   }
@@ -806,23 +890,517 @@ async function advanceOrderStatus(orderId, newStatus) {
 
 // Eliminar pedido
 async function confirmDeleteOrder(orderId, orderNumber) {
-  if (!confirm(`¿Deseas eliminar el pedido #${orderNumber}? Si los insumos ya fueron descontados, se restaurarán al inventario automáticamente.`)) {
+  if (!confirm(`¿Deseas eliminar el pedido #${orderNumber}?`)) {
     return;
   }
 
   try {
     const res = await API.deleteOrder(orderId);
     UI.showToast(res.message, 'success');
-    await Promise.all([refreshInventoryState(), refreshCustomersState()]);
+    await refreshCustomersState();
 
     if (AppState.currentView === 'dashboard') loadDashboard();
     else if (AppState.currentView === 'orders') loadOrders();
+    else if (AppState.currentView === 'customers') {
+      renderCustomersList();
+      if (activeCustomersSubTab === 'status') loadCustomerStatusReport();
+    }
   } catch (err) {
     UI.showToast(err.message, 'error');
   }
 }
 
-// ==================== MÓDULO DE CLIENTES ====================
+// ==================== MÓDULO DE CLIENTES & ESTATUS / ESTADO DE CUENTA ====================
+let activeCustomersSubTab = 'directory';
+let activeCustomerStatusOptions = { period: 'month' };
+let currentCustomerStatusData = null;
+
+function populateCustomerStatusSelect() {
+  const select = document.getElementById('cust-status-customer-select');
+  if (!select) return;
+  const currentVal = select.value;
+  const sorted = [...(AppState.customers || [])].sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+  select.innerHTML = '<option value="">📊 Todos los Clientes (Resumen General)</option>' +
+    sorted.map(c => `<option value="${c.id}">${c.name}${c.phone ? ' (' + c.phone + ')' : ''}</option>`).join('');
+  if (currentVal && sorted.some(c => String(c.id) === String(currentVal))) {
+    select.value = currentVal;
+  }
+}
+
+function switchCustomersSubTab(tab, opts = {}) {
+  activeCustomersSubTab = tab;
+  const isDir = tab === 'directory';
+
+  const tabDir = document.getElementById('cust-subtab-directory');
+  const tabStatus = document.getElementById('cust-subtab-status');
+  const subDir = document.getElementById('customers-subview-directory');
+  const subStatus = document.getElementById('customers-subview-status');
+
+  if (tabDir) tabDir.classList.toggle('active', isDir);
+  if (tabStatus) tabStatus.classList.toggle('active', !isDir);
+  if (subDir) subDir.style.display = isDir ? 'block' : 'none';
+  if (subStatus) subStatus.style.display = !isDir ? 'block' : 'none';
+
+  if (!isDir) {
+    populateCustomerStatusSelect();
+    if (opts.customerId !== undefined) {
+      const sel = document.getElementById('cust-status-customer-select');
+      if (sel) sel.value = opts.customerId ? String(opts.customerId) : '';
+    }
+    if (opts.debtFilter !== undefined) {
+      const debtSel = document.getElementById('cust-status-debt-filter');
+      if (debtSel) debtSel.value = opts.debtFilter;
+    }
+    if (opts.period) {
+      filterCustomerStatusPeriod(opts.period);
+    } else {
+      loadCustomerStatusReport();
+    }
+  } else {
+    renderCustomersList();
+  }
+}
+
+function openCustomerStatusDetail(customerId) {
+  const sel = document.getElementById('cust-status-customer-select');
+  const debtSel = document.getElementById('cust-status-debt-filter');
+  if (debtSel) debtSel.value = 'all';
+  if (sel) sel.value = String(customerId);
+  switchCustomersSubTab('status', { customerId, debtFilter: 'all', period: 'all' });
+}
+
+function filterCustomerStatusPeriod(period) {
+  activeCustomerStatusOptions = { period };
+  const fromEl = document.getElementById('cust-status-date-from');
+  const toEl = document.getElementById('cust-status-date-to');
+  const monthEl = document.getElementById('cust-status-month-picker');
+  const clearBtn = document.getElementById('btn-clear-cust-status-range');
+  if (fromEl) fromEl.value = '';
+  if (toEl) toEl.value = '';
+  if (monthEl) monthEl.value = '';
+  if (clearBtn) clearBtn.style.display = 'none';
+
+  ['today', 'week', 'month', 'prev_month', 'all'].forEach(p => {
+    const btn = document.getElementById(`cust-status-period-${p}`);
+    if (btn) btn.classList.toggle('active', p === period);
+  });
+
+  loadCustomerStatusReport();
+}
+
+function filterCustomerStatusByMonth(monthStr) {
+  if (!monthStr) return;
+  const [y, m] = monthStr.split('-').map(Number);
+  const lastDay = new Date(y, m, 0).getDate();
+  const from = `${monthStr}-01`;
+  const to = `${monthStr}-${String(lastDay).padStart(2, '0')}`;
+
+  const fromEl = document.getElementById('cust-status-date-from');
+  const toEl = document.getElementById('cust-status-date-to');
+  const clearBtn = document.getElementById('btn-clear-cust-status-range');
+  if (fromEl) fromEl.value = from;
+  if (toEl) toEl.value = to;
+  if (clearBtn) clearBtn.style.display = 'inline-block';
+
+  ['today', 'week', 'month', 'prev_month', 'all'].forEach(p => {
+    const btn = document.getElementById(`cust-status-period-${p}`);
+    if (btn) btn.classList.remove('active');
+  });
+
+  activeCustomerStatusOptions = { start_date: from, end_date: to };
+  loadCustomerStatusReport();
+}
+
+function applyCustomerStatusCustomRange() {
+  const fromEl = document.getElementById('cust-status-date-from');
+  const toEl = document.getElementById('cust-status-date-to');
+  let from = fromEl ? fromEl.value : '';
+  let to = toEl ? toEl.value : '';
+
+  if (!from && !to) {
+    UI.showToast('Por favor selecciona una fecha o rango.', 'warning');
+    return;
+  }
+  if (from && !to) to = from;
+  if (!from && to) from = to;
+
+  const monthEl = document.getElementById('cust-status-month-picker');
+  const clearBtn = document.getElementById('btn-clear-cust-status-range');
+  if (monthEl) monthEl.value = '';
+  if (clearBtn) clearBtn.style.display = 'inline-block';
+
+  ['today', 'week', 'month', 'prev_month', 'all'].forEach(p => {
+    const btn = document.getElementById(`cust-status-period-${p}`);
+    if (btn) btn.classList.remove('active');
+  });
+
+  activeCustomerStatusOptions = { start_date: from, end_date: to };
+  loadCustomerStatusReport();
+}
+
+function clearCustomerStatusCustomRange() {
+  filterCustomerStatusPeriod('month');
+}
+
+async function loadCustomerStatusReport() {
+  const container = document.getElementById('cust-status-report-container');
+  if (!container) return;
+
+  const customerId = document.getElementById('cust-status-customer-select')?.value || '';
+  const debtFilter = document.getElementById('cust-status-debt-filter')?.value || 'all';
+
+  const params = { ...activeCustomerStatusOptions };
+  if (customerId) params.customer_id = customerId;
+  if (debtFilter && debtFilter !== 'all') params.debt_filter = debtFilter;
+
+  try {
+    const data = await API.getCustomerStatus(params);
+    currentCustomerStatusData = data;
+    renderCustomerStatusReport(data);
+  } catch (err) {
+    UI.showToast('Error cargando estatus de cliente: ' + err.message, 'error');
+    container.innerHTML = `<div style="text-align:center; padding:24px; color:var(--danger);">Error al cargar el estado de cuenta.</div>`;
+  }
+}
+
+function renderCustomerStatusReport(data) {
+  const container = document.getElementById('cust-status-report-container');
+  if (!container || !data) return;
+
+  // CASO A: ESTATUS DETALLADO DE UN CLIENTE ESPECÍFICO
+  if (data.selected_customer) {
+    const c = data.selected_customer;
+    const orders = data.orders || [];
+    const payments = data.payments || [];
+    const unpaidDates = c.unpaid_dates || [];
+    const cleanPhone = c.phone ? c.phone.replace(/[^0-9]/g, '') : '';
+
+    let whatsappDebtUrl = null;
+    if (cleanPhone) {
+      const s = AppState.settings || {};
+      const bakeryName = s.bakery_name || 'Dulce Menta';
+      let msg = `Hola ${c.name}, te saludamos de ${bakeryName}. `;
+      if (c.pending_balance > 0.01) {
+        const datesText = unpaidDates.map(u => `• ${UI.formatDate(u.delivery_date)} (#${u.order_number}): pendiente ${UI.formatCurrency(u.balance)}`).join('\n');
+        msg += `Te compartimos el resumen de tu estado de cuenta:\nTotal comprado: ${UI.formatCurrency(c.total_purchases)}\nAbonado: ${UI.formatCurrency(c.total_paid)}\nSaldo pendiente: ${UI.formatCurrency(c.pending_balance)}\n\nDetalle de fechas pendientes:\n${datesText}`;
+      } else {
+        msg += `Tu cuenta se encuentra al día (${c.total_orders} compras por ${UI.formatCurrency(c.total_purchases)}). ¡Gracias por tu preferencia!`;
+      }
+      whatsappDebtUrl = `https://wa.me/${cleanPhone}?text=${encodeURIComponent(msg)}`;
+    }
+
+    const unpaidBannerHtml = unpaidDates.length > 0 ? `
+      <div style="background:#fef2f2; border:1px solid #fecaca; border-radius:var(--radius-md); padding:12px 14px; margin-bottom:14px;">
+        <div style="font-weight:700; font-size:13px; color:#991b1b; display:flex; align-items:center; gap:6px; margin-bottom:8px;">
+          <i class="ti ti-alert-circle"></i> Fechas con Saldo Pendiente (${unpaidDates.length} pedido${unpaidDates.length > 1 ? 's' : ''})
+        </div>
+        <div style="display:flex; flex-direction:column; gap:6px;">
+          ${unpaidDates.map(u => `
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; background:#fff; border:1px solid #fee2e2; border-radius:var(--radius-sm); padding:8px 10px; font-size:12px;">
+              <div>
+                <strong style="color:#991b1b;">📅 ${UI.formatDate(u.delivery_date)}</strong>
+                <span style="color:var(--cream-600); margin-left:6px;">#${u.order_number}</span>
+                <span style="color:var(--cream-700); margin-left:8px;">Total: ${UI.formatCurrency(u.total_amount)} • Pagado: ${UI.formatCurrency(u.total_paid)}</span>
+              </div>
+              <div style="display:flex; align-items:center; gap:8px;">
+                <span style="font-weight:800; color:#dc2626; font-size:13px;">Debe: ${UI.formatCurrency(u.balance)}</span>
+                <button class="btn btn-primary btn-sm" style="min-height:28px; padding:2px 10px; font-size:11px;" onclick="openPaymentModal('${u.order_id}')">
+                  <i class="ti ti-cash"></i> Abonar
+                </button>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    ` : `
+      <div style="background:#ecfdf5; border:1px solid #a7f3d0; border-radius:var(--radius-md); padding:10px 14px; margin-bottom:14px; font-size:13px; color:#065f46; display:flex; align-items:center; gap:8px;">
+        <i class="ti ti-circle-check" style="font-size:18px;"></i>
+        <span><strong>Cliente al día:</strong> No presenta saldos pendientes en el período seleccionado.</span>
+      </div>
+    `;
+
+    const ordersRowsHtml = orders.length > 0 ? orders.map(o => {
+      const balance = Math.max(0, Math.round(((parseFloat(o.total_amount) || 0) - (parseFloat(o.total_paid) || 0)) * 100) / 100);
+      const isCanceled = o.status === 'CANCELADO';
+      const itemsText = (o.items || []).map(it => `${it.quantity}x ${it.product_name}`).join(', ') || 'Sin detalle';
+      const paysText = (o.payments || []).length > 0
+        ? (o.payments || []).map(p => `<div style="font-size:10px; color:var(--cream-600);">• ${UI.formatDate((p.payment_date || '').split(' ')[0])} (${p.payment_method}): ${UI.formatCurrency(p.amount)}</div>`).join('')
+        : '<div style="font-size:10px; color:var(--cream-400);">Sin abonos</div>';
+
+      return `
+        <tr style="border-bottom:1px solid var(--cream-100); ${isCanceled ? 'opacity:0.55;' : ''}">
+          <td style="padding:10px 8px; white-space:nowrap;">
+            <div style="font-weight:700; color:var(--cream-900);">📅 ${UI.formatDate(o.delivery_date)}</div>
+            <div style="font-size:11px; color:var(--cream-500);">${o.delivery_time || ''} • #${o.order_number}</div>
+          </td>
+          <td style="padding:10px 8px; font-size:12px; color:var(--cream-800); max-width:220px;">
+            <div>${itemsText}</div>
+            ${o.notes ? `<div style="font-size:10px; color:var(--cream-500); font-style:italic;">📝 ${o.notes}</div>` : ''}
+          </td>
+          <td style="padding:10px 6px; text-align:center;">
+            ${UI.getStatusBadge(o.status)}
+          </td>
+          <td style="padding:10px 8px; text-align:right; font-weight:700; color:var(--cream-900);">
+            ${UI.formatCurrency(o.total_amount)}
+          </td>
+          <td style="padding:10px 8px; text-align:right;">
+            <div style="font-weight:700; color:#059669;">${UI.formatCurrency(o.total_paid)}</div>
+            ${paysText}
+          </td>
+          <td style="padding:10px 8px; text-align:right;">
+            ${isCanceled
+              ? '<span class="badge badge-neutral">Cancelado</span>'
+              : (balance > 0.01
+                ? `<span style="font-weight:800; color:#dc2626;">${UI.formatCurrency(balance)}</span>`
+                : '<span class="badge badge-success">Pagado</span>')}
+          </td>
+          <td style="padding:10px 8px; text-align:center; white-space:nowrap;">
+            <button class="btn btn-secondary btn-sm btn-icon" style="width:32px; min-height:32px;" title="Ver Recibo" onclick="openTicketModal('${o.id}')">
+              <i class="ti ti-receipt"></i>
+            </button>
+            ${!isCanceled && balance > 0.01 ? `
+              <button class="btn btn-primary btn-sm" style="min-height:32px; padding:2px 8px; font-size:11px;" onclick="openPaymentModal('${o.id}')">
+                <i class="ti ti-cash"></i> Abonar
+              </button>` : ''}
+          </td>
+        </tr>
+      `;
+    }).join('') : `
+      <tr>
+        <td colspan="7" style="text-align:center; padding:24px; color:var(--cream-500);">
+          Este cliente no registra compras en el período seleccionado.
+        </td>
+      </tr>
+    `;
+
+    const paymentsSectionHtml = payments.length > 0 ? `
+      <div style="background:#fff; border-radius:var(--radius-md); padding:14px; border:1px solid var(--cream-200); margin-top:14px;">
+        <h4 style="font-size:14px; font-weight:700; color:var(--cream-800); margin:0 0 10px 0; display:flex; align-items:center; gap:6px;">
+          <i class="ti ti-cash-banknote" style="color:var(--primary-600);"></i> Historial de Pagos y Abonos (${payments.length})
+        </h4>
+        <div style="overflow-x:auto;">
+          <table style="width:100%; border-collapse:collapse; min-width:540px; font-size:12px;">
+            <thead>
+              <tr style="border-bottom:2px solid var(--cream-200); background:var(--cream-50); color:var(--cream-800); text-transform:uppercase; font-size:10px;">
+                <th style="padding:8px; text-align:left;">Fecha de Pago</th>
+                <th style="padding:8px; text-align:left;">Pedido (Fecha Compra)</th>
+                <th style="padding:8px; text-align:center;">Método</th>
+                <th style="padding:8px; text-align:left;">Referencia / Nota</th>
+                <th style="padding:8px; text-align:right;">Monto Abonado</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${payments.map(p => `
+                <tr style="border-bottom:1px solid var(--cream-100);">
+                  <td style="padding:8px; white-space:nowrap; font-weight:600;">${UI.formatDate((p.payment_date || '').split(' ')[0])}</td>
+                  <td style="padding:8px;">#${p.order_number} <span style="color:var(--cream-500);">(${UI.formatDate(p.delivery_date)})</span></td>
+                  <td style="padding:8px; text-align:center;"><span class="badge badge-neutral" style="font-size:10px;">${p.payment_method || 'EFECTIVO'}</span></td>
+                  <td style="padding:8px; color:var(--cream-600);">${p.reference || p.notes || '—'}</td>
+                  <td style="padding:8px; text-align:right; font-weight:700; color:#059669;">${UI.formatCurrency(p.amount)}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    ` : '';
+
+    container.innerHTML = `
+      <!-- Encabezado del Cliente -->
+      <div style="background:#fff; border:1px solid var(--primary-200); border-radius:var(--radius-md); padding:14px; margin-bottom:14px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+        <div>
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <span style="font-size:17px; font-weight:800; color:var(--primary-950);">${c.name}</span>
+            ${c.pending_balance > 0.01
+              ? `<span class="badge badge-danger">Debe: ${UI.formatCurrency(c.pending_balance)}</span>`
+              : '<span class="badge badge-success">Al Día</span>'}
+          </div>
+          <div style="font-size:12px; color:var(--cream-600); margin-top:4px;">
+            ${c.phone || 'Sin teléfono'} ${c.email ? '• ' + c.email : ''} ${c.address ? '• ' + c.address : ''}
+          </div>
+        </div>
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+          ${whatsappDebtUrl ? `
+            <a href="${whatsappDebtUrl}" target="_blank" class="btn btn-secondary btn-sm" style="color:#059669;">
+              <i class="ti ti-brand-whatsapp"></i> Enviar Estado WhatsApp
+            </a>` : ''}
+          <button class="btn btn-secondary btn-sm" onclick="viewCustomerOrders(${c.id})">
+            <i class="ti ti-clipboard-list"></i> Ver en Pedidos
+          </button>
+          <button class="btn btn-primary btn-sm" onclick="openNewOrderWithCustomer(${c.id})">
+            <i class="ti ti-plus"></i> Nuevo Pedido
+          </button>
+        </div>
+      </div>
+
+      <!-- KPIs del Cliente en el período -->
+      <div class="stats-grid">
+        <div class="stat-card blue">
+          <span class="stat-label">Compras Realizadas</span>
+          <span class="stat-value">${c.total_orders}</span>
+          <span class="stat-sub">En el período filtrado</span>
+        </div>
+        <div class="stat-card mint">
+          <span class="stat-label">Total Comprado</span>
+          <span class="stat-value">${UI.formatCurrency(c.total_purchases)}</span>
+          <span class="stat-sub">Monto facturado</span>
+        </div>
+        <div class="stat-card mint">
+          <span class="stat-label">Pagado / Abonado</span>
+          <span class="stat-value" style="color:#059669;">${UI.formatCurrency(c.total_paid)}</span>
+          <span class="stat-sub">Total recibido</span>
+        </div>
+        <div class="stat-card ${c.pending_balance > 0.01 ? 'red' : 'mint'}">
+          <span class="stat-label">Saldo Pendiente (Debe)</span>
+          <span class="stat-value" style="color:${c.pending_balance > 0.01 ? '#dc2626' : '#059669'};">${UI.formatCurrency(c.pending_balance)}</span>
+          <span class="stat-sub">${c.unpaid_orders_count > 0 ? `De ${c.unpaid_orders_count} pedido(s)` : 'Sin deuda pendiente'}</span>
+        </div>
+      </div>
+
+      ${unpaidBannerHtml}
+
+      <!-- Tabla de Compras por Fecha -->
+      <div style="background:#fff; border-radius:var(--radius-md); padding:14px; border:1px solid var(--cream-200);">
+        <h4 style="font-size:14px; font-weight:700; color:var(--cream-800); margin:0 0 10px 0; display:flex; align-items:center; gap:6px;">
+          <i class="ti ti-calendar-dollar" style="color:var(--primary-600);"></i> Detalle de Compras por Fecha (${orders.length})
+        </h4>
+        <div style="overflow-x:auto;">
+          <table style="width:100%; border-collapse:collapse; min-width:660px; font-size:13px;">
+            <thead>
+              <tr style="border-bottom:2px solid var(--cream-200); background:var(--cream-50); color:var(--cream-800); text-transform:uppercase; font-size:10px; letter-spacing:0.5px;">
+                <th style="padding:8px; text-align:left;">Fecha / Pedido</th>
+                <th style="padding:8px; text-align:left;">Productos Comprados</th>
+                <th style="padding:8px; text-align:center;">Estado</th>
+                <th style="padding:8px; text-align:right;">Total</th>
+                <th style="padding:8px; text-align:right;">Pagado / Abonado</th>
+                <th style="padding:8px; text-align:right;">Debe (Saldo)</th>
+                <th style="padding:8px; text-align:center;">Acciones</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${ordersRowsHtml}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      ${paymentsSectionHtml}
+    `;
+    return;
+  }
+
+  // CASO B: RESUMEN GENERAL DE TODOS LOS CLIENTES
+  const summary = data.summary || {};
+  const list = data.customers || [];
+
+  const rowsHtml = list.length > 0 ? list.map(c => {
+    const unpaid = c.unpaid_dates || [];
+    const datesHtml = unpaid.length > 0
+      ? `<div style="display:flex; flex-wrap:wrap; gap:4px;">
+          ${unpaid.slice(0, 4).map(u => `<span class="badge badge-danger" style="font-size:10px; text-transform:none;">📅 ${UI.formatDate(u.delivery_date)} (${UI.formatCurrency(u.balance)})</span>`).join('')}
+          ${unpaid.length > 4 ? `<span style="font-size:10px; color:#991b1b; font-weight:700;">+${unpaid.length - 4} más</span>` : ''}
+         </div>`
+      : (c.order_dates && c.order_dates.length > 0
+        ? `<div style="font-size:11px; color:var(--cream-600);">Última compra: ${UI.formatDate(c.order_dates[0])}${c.order_dates.length > 1 ? ` (+${c.order_dates.length - 1} fechas)` : ''}</div>`
+        : '<span style="font-size:11px; color:var(--cream-400);">Sin compras en período</span>');
+
+    return `
+      <tr style="border-bottom:1px solid var(--cream-100); transition:background 0.15s;" onmouseover="this.style.background='var(--cream-50)'" onmouseout="this.style.background='transparent'">
+        <td style="padding:10px 8px;">
+          <div style="font-weight:700; color:var(--cream-900);">${c.name}</div>
+          <div style="font-size:11px; color:var(--cream-500);">${c.phone || 'Sin teléfono'}</div>
+        </td>
+        <td style="padding:10px 8px; text-align:center;">
+          <span class="badge badge-mint" style="font-size:11px;">${c.total_orders} compra(s)</span>
+        </td>
+        <td style="padding:10px 8px; text-align:right; font-weight:700; color:var(--cream-900);">
+          ${UI.formatCurrency(c.total_purchases)}
+        </td>
+        <td style="padding:10px 8px; text-align:right; font-weight:700; color:#059669;">
+          ${UI.formatCurrency(c.total_paid)}
+        </td>
+        <td style="padding:10px 8px; text-align:right;">
+          ${c.pending_balance > 0.01
+            ? `<strong style="color:#dc2626;">${UI.formatCurrency(c.pending_balance)}</strong>`
+            : '<span class="badge badge-success">Al Día</span>'}
+        </td>
+        <td style="padding:10px 8px; max-width:240px;">
+          ${datesHtml}
+        </td>
+        <td style="padding:10px 8px; text-align:center; white-space:nowrap;">
+          <button class="btn btn-primary btn-sm" style="min-height:32px; padding:4px 10px; font-size:12px;" onclick="selectCustomerInStatus(${c.id})">
+            <i class="ti ti-eye"></i> Detalle
+          </button>
+        </td>
+      </tr>
+    `;
+  }).join('') : `
+    <tr>
+      <td colspan="7" style="text-align:center; padding:24px; color:var(--cream-500);">
+        No se encontraron clientes con el filtro seleccionado.
+      </td>
+    </tr>
+  `;
+
+  container.innerHTML = `
+    <div class="stats-grid">
+      <div class="stat-card blue">
+        <span class="stat-label">Compras del Período</span>
+        <span class="stat-value">${summary.total_orders || 0}</span>
+        <span class="stat-sub">${summary.customers_with_orders || 0} cliente(s) activos</span>
+      </div>
+      <div class="stat-card mint">
+        <span class="stat-label">Total Comprado</span>
+        <span class="stat-value">${UI.formatCurrency(summary.total_purchases || 0)}</span>
+        <span class="stat-sub">Facturación del período</span>
+      </div>
+      <div class="stat-card mint">
+        <span class="stat-label">Total Pagado / Abonado</span>
+        <span class="stat-value" style="color:#059669;">${UI.formatCurrency(summary.total_paid || 0)}</span>
+        <span class="stat-sub">Cobrado en el período</span>
+      </div>
+      <div class="stat-card ${(summary.pending_balance || 0) > 0.01 ? 'red' : 'mint'}">
+        <span class="stat-label">Saldo Pendiente Total</span>
+        <span class="stat-value" style="color:${(summary.pending_balance || 0) > 0.01 ? '#dc2626' : '#059669'};">${UI.formatCurrency(summary.pending_balance || 0)}</span>
+        <span class="stat-sub">${summary.customers_with_debt || 0} cliente(s) con deuda</span>
+      </div>
+    </div>
+
+    <div style="background:#fff; border-radius:var(--radius-md); padding:14px; border:1px solid var(--cream-200);">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+        <h4 style="font-size:14px; font-weight:700; color:var(--cream-800); margin:0; display:flex; align-items:center; gap:6px;">
+          <i class="ti ti-users-group" style="color:var(--primary-600);"></i> Estatus General por Cliente
+        </h4>
+        <span style="font-size:11px; color:var(--cream-600);">Haz clic en "Detalle" para ver las fechas exactas de compras y abonos</span>
+      </div>
+      <div style="overflow-x:auto;">
+        <table style="width:100%; border-collapse:collapse; min-width:680px; font-size:13px;">
+          <thead>
+            <tr style="border-bottom:2px solid var(--cream-200); background:var(--cream-50); color:var(--cream-800); text-transform:uppercase; font-size:10px; letter-spacing:0.5px;">
+              <th style="padding:8px; text-align:left;">Cliente</th>
+              <th style="padding:8px; text-align:center;">Compras</th>
+              <th style="padding:8px; text-align:right;">Total Comprado</th>
+              <th style="padding:8px; text-align:right;">Pagado / Abonado</th>
+              <th style="padding:8px; text-align:right;">Debe (Saldo)</th>
+              <th style="padding:8px; text-align:left;">Fechas Pendientes / Compras</th>
+              <th style="padding:8px; text-align:center;">Ver</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rowsHtml}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+}
+
+function selectCustomerInStatus(customerId) {
+  const sel = document.getElementById('cust-status-customer-select');
+  if (sel) sel.value = String(customerId);
+  loadCustomerStatusReport();
+}
+
 function renderCustomersList() {
   const container = document.getElementById('customers-list-container');
   const search = (document.getElementById('customers-search-input').value || '').toLowerCase();
@@ -848,19 +1426,26 @@ function renderCustomersList() {
             <div class="item-card-title">${c.name}</div>
             <div class="item-card-meta">${c.phone || 'Sin teléfono'} • ${c.address || 'Sin dirección registrada'}</div>
           </div>
-          ${c.pending_balance > 0 
+          ${(c.pending_balance || 0) > 0.01
             ? `<span class="badge badge-danger">Debe: ${UI.formatCurrency(c.pending_balance)}</span>` 
             : '<span class="badge badge-success">Al Día</span>'}
         </div>
         <div class="item-card-details">
-          <div class="detail-pill">Pedidos Realizados: <strong>${c.total_orders}</strong></div>
-          <div class="detail-pill">Compras Totales: <strong>${UI.formatCurrency(c.total_purchases)}</strong></div>
+          <div class="detail-pill">Compras: <strong>${c.total_orders || 0}</strong></div>
+          <div class="detail-pill">Total Comprado: <strong>${UI.formatCurrency(c.total_purchases || 0)}</strong></div>
+          <div class="detail-pill">Abonado: <strong style="color:#059669;">${UI.formatCurrency(c.total_paid || 0)}</strong></div>
         </div>
         ${c.notes ? `<div style="font-size:12px; color:var(--cream-700);">📌 ${c.notes}</div>` : ''}
-        <div class="item-card-actions">
+        <div class="item-card-actions" style="flex-wrap:wrap;">
+          <button class="btn btn-accent btn-sm" onclick="openCustomerStatusDetail(${c.id})">
+            <i class="ti ti-report-money"></i> Ver Estatus
+          </button>
+          <button class="btn btn-secondary btn-sm" onclick="viewCustomerOrders(${c.id})">
+            <i class="ti ti-clipboard-list"></i> Pedidos
+          </button>
           ${whatsappLink ? `
             <a href="${whatsappLink}" target="_blank" class="btn btn-secondary btn-sm" style="color:#059669;">
-              <i class="ti ti-brand-whatsapp"></i> Chat WhatsApp
+              <i class="ti ti-brand-whatsapp"></i> WhatsApp
             </a>` : ''}
           <button class="btn btn-primary btn-sm" onclick="openNewOrderWithCustomer(${c.id})">
             <i class="ti ti-plus"></i> Pedido
@@ -1717,7 +2302,8 @@ function openNewOrderModal(preselectedCustomerId = null) {
 
   document.getElementById('order-notes').value = '';
   document.getElementById('order-initial-pay-amount').value = '';
-  document.getElementById('order-deduct-inventory').checked = true;
+  const deductChk = document.getElementById('order-deduct-inventory');
+  if (deductChk) deductChk.checked = false;
 
   UI.openModal('modal-order');
 }
@@ -1790,7 +2376,7 @@ async function submitNewOrder(e) {
   const notes = document.getElementById('order-notes').value;
   const initialPayAmount = parseFloat(document.getElementById('order-initial-pay-amount').value) || 0;
   const initialPayMethod = document.getElementById('order-initial-pay-method').value;
-  const deductNow = document.getElementById('order-deduct-inventory').checked;
+  const deductNow = false;
 
   const items = [];
   const rows = document.querySelectorAll('#order-items-builder .order-item-row');
@@ -1838,9 +2424,13 @@ async function submitNewOrder(e) {
     UI.showToast(`¡Pedido #${created.order_number} registrado con éxito!`, 'success');
 
     // Refrescar vistas inmediatamente
-    Promise.all([refreshInventoryState(), refreshCustomersState()]).finally(() => {
+    refreshCustomersState().finally(() => {
       if (AppState.currentView === 'dashboard') loadDashboard();
       else if (AppState.currentView === 'orders') loadOrders();
+      else if (AppState.currentView === 'customers') {
+        renderCustomersList();
+        if (activeCustomersSubTab === 'status') loadCustomerStatusReport();
+      }
     });
   } catch (err) {
     UI.showToast(err.message, 'error');
@@ -1896,6 +2486,10 @@ async function submitPayment(e) {
 
     if (AppState.currentView === 'dashboard') loadDashboard();
     else if (AppState.currentView === 'orders') loadOrders();
+    else if (AppState.currentView === 'customers') {
+      renderCustomersList();
+      if (activeCustomersSubTab === 'status') loadCustomerStatusReport();
+    }
   } catch (err) {
     UI.showToast(err.message, 'error');
   }
@@ -1954,17 +2548,49 @@ async function submitStockAdjustment(e) {
 }
 
 // --- Modal de Nuevo/Editar Insumo ---
-function openNewIngredientModal() {
+function openNewIngredientModal(fromRecipe = false) {
   document.getElementById('form-new-ingredient').reset();
   document.getElementById('ing-edit-id').value = '';
-  document.getElementById('modal-ingredient-title').innerHTML = '<i class="ti ti-sparkles"></i> Nuevo Insumo de Materia Prima';
-  document.getElementById('btn-save-ingredient').innerHTML = '<i class="ti ti-check"></i> Guardar Insumo';
+  const fromRecEl = document.getElementById('ing-from-recipe');
+  if (fromRecEl) fromRecEl.value = fromRecipe ? 'true' : 'false';
+  document.getElementById('ing-stock-input').value = 0;
+  document.getElementById('ing-min-input').value = 0;
+  document.getElementById('modal-ingredient-title').innerHTML = '<i class="ti ti-sparkles"></i> Nuevo Insumo para Recetas';
+  document.getElementById('btn-save-ingredient').innerHTML = fromRecipe
+    ? '<i class="ti ti-check"></i> Guardar y Usar en Receta'
+    : '<i class="ti ti-check"></i> Guardar Insumo';
   UI.openModal('modal-new-ingredient');
+}
+
+function refreshRecipeIngredientSelects(newlyCreatedId = null) {
+  const container = document.getElementById('recipe-items-builder');
+  if (!container) return;
+
+  const rows = container.querySelectorAll('.recipe-item-row');
+  const buildOptions = (selectedId) => (AppState.ingredients || []).map(i =>
+    `<option value="${i.id}" ${selectedId && String(selectedId) === String(i.id) ? 'selected' : ''}>${i.name} (${i.unit})</option>`
+  ).join('');
+
+  rows.forEach(r => {
+    const sel = r.querySelector('select');
+    if (sel) {
+      const prevVal = sel.value;
+      sel.innerHTML = buildOptions(prevVal);
+      if (prevVal) sel.value = prevVal;
+    }
+  });
+
+  // Si se creó un nuevo insumo desde la receta, agregarlo automáticamente en una nueva fila
+  if (newlyCreatedId) {
+    addRecipeItemRow(newlyCreatedId, 1);
+  }
+  updateRecipeCostPreview();
 }
 
 async function submitNewIngredient(e) {
   e.preventDefault();
   const editId = document.getElementById('ing-edit-id').value;
+  const fromRecipe = document.getElementById('ing-from-recipe')?.value === 'true';
   const name = document.getElementById('ing-name-input').value;
   const category = document.getElementById('ing-category-select').value;
   const unit = document.getElementById('ing-unit-select').value;
@@ -1973,29 +2599,39 @@ async function submitNewIngredient(e) {
   const min = parseFloat(document.getElementById('ing-min-input').value) || 0;
 
   try {
+    let createdIng = null;
     if (editId) {
       await API.updateIngredient(editId, {
         name, category, unit, cost_per_unit: cost, min_stock: min
       });
-      // Ajustar stock si fue modificado en la edición
-      await API.adjustStock(editId, {
-        type: 'AJUSTE_EXACTO',
-        quantity: stock,
-        unit_cost: cost,
-        reference: 'Actualización en edición de insumo'
-      });
       UI.showToast('Insumo actualizado con éxito', 'success');
     } else {
-      await API.createIngredient({
+      createdIng = await API.createIngredient({
         name, category, unit, cost_per_unit: cost, current_stock: stock, min_stock: min
       });
-      UI.showToast('Insumo registrado con éxito', 'success');
+      UI.showToast(
+        fromRecipe ? `Insumo '${name}' creado y agregado a la receta` : `Insumo '${name}' registrado con éxito`,
+        'success'
+      );
     }
 
     UI.closeModal('modal-new-ingredient');
     await refreshInventoryState();
-    renderInventoryList();
-    if (AppState.currentView === 'dashboard') loadDashboard();
+
+    // Si el modal de producto/receta está abierto, actualizar todos los selectores al instante
+    const productModal = document.getElementById('modal-new-product');
+    if (fromRecipe || (productModal && productModal.classList.contains('open'))) {
+      refreshRecipeIngredientSelects(createdIng ? createdIng.id : null);
+    }
+
+    // Actualizar catálogo de insumos si está abierto
+    renderIngredientsCatalogModal();
+
+    // Si estamos en Recetas y se editó el costo de un insumo, refrescar los costos de recetas
+    if (editId && AppState.currentView === 'production') {
+      await refreshProductsState();
+      loadProductionView();
+    }
   } catch (err) {
     UI.showToast(err.message, 'error');
   }
@@ -2208,8 +2844,13 @@ async function submitNewCustomer(e) {
 
     UI.closeModal('modal-new-customer');
     await refreshCustomersState();
+    populateOrdersCustomerFilter();
+    populateCustomerStatusSelect();
 
-    if (AppState.currentView === 'customers') renderCustomersList();
+    if (AppState.currentView === 'customers') {
+      renderCustomersList();
+      if (activeCustomersSubTab === 'status') loadCustomerStatusReport();
+    }
   } catch (err) {
     UI.showToast(err.message, 'error');
   }
