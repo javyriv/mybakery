@@ -1,6 +1,79 @@
 // Utilidades de Interfaz de Usuario y Formateo
 const UI = {
   currencySymbol: '₡',
+  logoPath: 'icons/logo-dulce-menta.png',
+  _logoDataUrl: null,
+  _logoPromise: null,
+
+  getLogoSrc() {
+    if (this._logoDataUrl) return this._logoDataUrl;
+    try {
+      return new URL(this.logoPath, window.location.href).href;
+    } catch (e) {
+      return this.logoPath;
+    }
+  },
+
+  ensureLogoDataUrl() {
+    if (this._logoDataUrl) return Promise.resolve(this._logoDataUrl);
+    if (this._logoPromise) return this._logoPromise;
+
+    const absUrl = this.getLogoSrc();
+    this._logoPromise = (async () => {
+      try {
+        const res = await fetch(absUrl, { cache: 'force-cache' });
+        if (res.ok) {
+          const blob = await res.blob();
+          const dataUrl = await new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onloadend = () => resolve(reader.result);
+            reader.onerror = reject;
+            reader.readAsDataURL(blob);
+          });
+          if (typeof dataUrl === 'string' && dataUrl.startsWith('data:image')) {
+            this._logoDataUrl = dataUrl;
+            return dataUrl;
+          }
+        }
+      } catch (e) {
+        // Fallback a carga por Image + canvas si fetch falla
+      }
+
+      try {
+        const dataUrl = await new Promise((resolve) => {
+          const img = new Image();
+          img.crossOrigin = 'anonymous';
+          img.onload = () => {
+            try {
+              const canvas = document.createElement('canvas');
+              canvas.width = img.naturalWidth || 256;
+              canvas.height = img.naturalHeight || 256;
+              const ctx = canvas.getContext('2d');
+              ctx.drawImage(img, 0, 0);
+              resolve(canvas.toDataURL('image/png'));
+            } catch (_) {
+              resolve(absUrl);
+            }
+          };
+          img.onerror = () => resolve(absUrl);
+          img.src = absUrl;
+        });
+        if (typeof dataUrl === 'string' && dataUrl.startsWith('data:image')) {
+          this._logoDataUrl = dataUrl;
+        }
+        return dataUrl;
+      } catch (_) {
+        return absUrl;
+      }
+    })();
+
+    return this._logoPromise;
+  },
+
+  getLogoImgHtml(size = 56, extraStyle = '') {
+    const src = this.getLogoSrc();
+    return `<img src="${src}" alt="Dulce Menta" style="width:${size}px; height:${size}px; object-fit:contain; border-radius:12px; display:block; flex-shrink:0; ${extraStyle}">`;
+  },
 
   formatCurrency(amount) {
     const num = parseFloat(amount) || 0;
@@ -474,6 +547,15 @@ const UI = {
 // Exportar globalmente para eventos onclick en HTML
 window.openModal = function(modalId) { UI.openModal(modalId); };
 window.closeModal = function(modalId) { UI.closeModal(modalId); };
+
+// Precargar el logo oficial en Base64 para PDFs, tickets e impresión inmediata
+if (typeof window !== 'undefined') {
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', () => UI.ensureLogoDataUrl());
+  } else {
+    UI.ensureLogoDataUrl();
+  }
+}
 
 // NOTA: Se deshabilita el cierre al hacer click fuera del sheet para evitar
 // pérdida accidental de datos al seleccionar texto o hacer click fuera.

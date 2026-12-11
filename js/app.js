@@ -2135,7 +2135,8 @@ function openCurrentStatementModal() {
   }
 }
 
-function openStatementModalWithContext(ctx) {
+async function openStatementModalWithContext(ctx) {
+  await UI.ensureLogoDataUrl();
   activeStatementContext = ctx;
   const titleEl = document.getElementById('modal-statement-title');
   if (titleEl) {
@@ -2274,11 +2275,14 @@ function renderStatementDocument(ctx) {
     ` : '';
 
     el.innerHTML = `
-      <div style="display:flex; justify-content:space-between; align-items:flex-start; border-bottom:2px solid #0d9488; padding-bottom:12px; margin-bottom:14px;">
-        <div>
-          <div style="font-size:20px; font-weight:800; color:#0f766e;">${bName.toUpperCase()}</div>
-          <div style="font-size:12px; color:#475569;">${bSub}</div>
-          <div style="font-size:11px; color:#64748b; margin-top:2px;">Tel: ${bPhone}${bAddress ? ' • ' + bAddress : ''}</div>
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:12px; border-bottom:2px solid #0d9488; padding-bottom:12px; margin-bottom:14px;">
+        <div style="display:flex; align-items:center; gap:12px;">
+          ${UI.getLogoImgHtml(60, 'border-radius:14px;')}
+          <div>
+            <div style="font-size:20px; font-weight:800; color:#0f766e;">${bName.toUpperCase()}</div>
+            <div style="font-size:12px; color:#475569;">${bSub}</div>
+            <div style="font-size:11px; color:#64748b; margin-top:2px;">Tel: ${bPhone}${bAddress ? ' • ' + bAddress : ''}</div>
+          </div>
         </div>
         <div style="text-align:right;">
           <div style="font-size:14px; font-weight:800; color:#0f172a; letter-spacing:0.5px;">ESTADO DE CUENTA</div>
@@ -2390,11 +2394,14 @@ function renderStatementDocument(ctx) {
     }).join('') : `<tr><td colspan="6" style="padding:12px; text-align:center; color:#64748b;">Sin ventas registradas en este período.</td></tr>`;
 
     el.innerHTML = `
-      <div style="display:flex; justify-content:space-between; align-items:flex-start; border-bottom:2px solid #0d9488; padding-bottom:12px; margin-bottom:14px;">
-        <div>
-          <div style="font-size:20px; font-weight:800; color:#0f766e;">${bName.toUpperCase()}</div>
-          <div style="font-size:12px; color:#475569;">${bSub}</div>
-          <div style="font-size:11px; color:#64748b; margin-top:2px;">Tel: ${bPhone}${bAddress ? ' • ' + bAddress : ''}</div>
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:12px; border-bottom:2px solid #0d9488; padding-bottom:12px; margin-bottom:14px;">
+        <div style="display:flex; align-items:center; gap:12px;">
+          ${UI.getLogoImgHtml(60, 'border-radius:14px;')}
+          <div>
+            <div style="font-size:20px; font-weight:800; color:#0f766e;">${bName.toUpperCase()}</div>
+            <div style="font-size:12px; color:#475569;">${bSub}</div>
+            <div style="font-size:11px; color:#64748b; margin-top:2px;">Tel: ${bPhone}${bAddress ? ' • ' + bAddress : ''}</div>
+          </div>
         </div>
         <div style="text-align:right;">
           <div style="font-size:13px; font-weight:800; color:#1e3a8a;">ESTADO DE CUENTA — ASOCIACIÓN</div>
@@ -2489,11 +2496,14 @@ function renderStatementDocument(ctx) {
     : (ctx.typeFilter === 'VENTA_DIRECTA' ? 'RESUMEN DE CUENTAS — VENTA DIRECTA' : 'RESUMEN GENERAL DE ESTADOS DE CUENTA');
 
   el.innerHTML = `
-    <div style="display:flex; justify-content:space-between; align-items:flex-start; border-bottom:2px solid #0d9488; padding-bottom:12px; margin-bottom:14px;">
-      <div>
-        <div style="font-size:20px; font-weight:800; color:#0f766e;">${bName.toUpperCase()}</div>
-        <div style="font-size:12px; color:#475569;">${bSub}</div>
-        <div style="font-size:11px; color:#64748b; margin-top:2px;">Tel: ${bPhone}${bAddress ? ' • ' + bAddress : ''}</div>
+    <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:12px; border-bottom:2px solid #0d9488; padding-bottom:12px; margin-bottom:14px;">
+      <div style="display:flex; align-items:center; gap:12px;">
+        ${UI.getLogoImgHtml(60, 'border-radius:14px;')}
+        <div>
+          <div style="font-size:20px; font-weight:800; color:#0f766e;">${bName.toUpperCase()}</div>
+          <div style="font-size:12px; color:#475569;">${bSub}</div>
+          <div style="font-size:11px; color:#64748b; margin-top:2px;">Tel: ${bPhone}${bAddress ? ' • ' + bAddress : ''}</div>
+        </div>
       </div>
       <div style="text-align:right;">
         <div style="font-size:13px; font-weight:800; color:#0f172a;">${titleLabel}</div>
@@ -2642,6 +2652,7 @@ ${bFooter}`;
 }
 
 async function generateStatementPDF() {
+  await UI.ensureLogoDataUrl();
   const ctx = activeStatementContext;
   const contentEl = document.getElementById('statement-document-content');
   if (!ctx || !contentEl) return null;
@@ -2719,7 +2730,8 @@ async function downloadStatementPDF() {
   }
 }
 
-function printStatement() {
+async function printStatement() {
+  await UI.ensureLogoDataUrl();
   const contentEl = document.getElementById('statement-document-content');
   if (!contentEl) return;
   const win = window.open('', '_blank', 'width=850,height=900');
@@ -3130,6 +3142,7 @@ function clearMetricsCustomRange() {
 }
 
 let currentMetricsIngredients = [];
+let lastMetricsData = null;
 
 async function loadMetrics(options = 'month') {
   const params = typeof options === 'string' ? { period: options } : options;
@@ -3150,6 +3163,7 @@ async function loadMetrics(options = 'month') {
 
   try {
     const data = await API.getMetrics(params);
+    lastMetricsData = data;
     document.getElementById('fin-revenue').textContent = UI.formatCurrency(data.summary.total_revenue);
     document.getElementById('fin-orders-count').textContent = `${data.summary.total_orders} pedidos`;
     document.getElementById('fin-costs').textContent = UI.formatCurrency(data.summary.total_cost);
@@ -4443,7 +4457,7 @@ async function submitNewCustomer(e) {
 // --- Modal de Recibo / Ticket ---
 async function openTicketModal(orderId) {
   try {
-    const order = await API.getOrder(orderId);
+    const [order] = await Promise.all([API.getOrder(orderId), UI.ensureLogoDataUrl()]);
     AppState.activeTicketOrder = order;
 
     const itemsHtml = order.items.map(it => `
@@ -4474,7 +4488,8 @@ async function openTicketModal(orderId) {
 
     document.getElementById('ticket-content').innerHTML = `
       <div class="receipt-header">
-        <h3>🥖 ${bName.toUpperCase()}</h3>
+        ${UI.getLogoImgHtml(64, 'margin:0 auto 8px auto; border-radius:14px;')}
+        <h3>${bName.toUpperCase()}</h3>
         <p>${bSub}</p>
         <p>Tel: ${bPhone}</p>
         ${bAddress ? `<p style="font-size:11px; color:#64748b; margin-top:2px;">${bAddress}</p>` : ''}
@@ -4507,6 +4522,7 @@ async function openTicketModal(orderId) {
 
 // --- Modal de Recibo / Ticket Helpers y Compartir ---
 async function getTicketCanvas() {
+  await UI.ensureLogoDataUrl();
   const ticket = document.getElementById('ticket-content');
   if (!ticket) return null;
   if (typeof html2canvas === 'undefined') {
@@ -4519,6 +4535,41 @@ async function getTicketCanvas() {
     useCORS: true,
     logging: false
   });
+}
+
+async function printTicketDocument() {
+  await UI.ensureLogoDataUrl();
+  const ticketEl = document.getElementById('ticket-content');
+  if (!ticketEl) return;
+  const orderNum = AppState.activeTicketOrder ? AppState.activeTicketOrder.order_number : '';
+  const win = window.open('', '_blank', 'width=440,height=720');
+  if (!win) {
+    window.print();
+    return;
+  }
+  win.document.write(`
+    <!DOCTYPE html>
+    <html lang="es">
+    <head>
+      <meta charset="UTF-8">
+      <title>Comprobante ${orderNum ? '#' + orderNum : ''}</title>
+      <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600;700;800&display=swap" rel="stylesheet">
+      <style>
+        body { font-family: 'Outfit', sans-serif; margin: 16px auto; max-width: 340px; color: #0f172a; background: #fff; font-size: 13px; }
+        .receipt-header { text-align: center; border-bottom: 1px dashed #cbd5e1; padding-bottom: 10px; margin-bottom: 10px; }
+        .receipt-header h3 { margin: 0 0 2px 0; font-size: 16px; color: #0f766e; font-weight: 800; }
+        .receipt-header p { margin: 2px 0; font-size: 12px; color: #475569; }
+        .receipt-row { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; }
+        .receipt-total { font-weight: 800; font-size: 15px; border-top: 1px dashed #cbd5e1; padding-top: 6px; margin-top: 6px; }
+        @media print { body { margin: 0 auto; } }
+      </style>
+    </head>
+    <body>${ticketEl.innerHTML}</body>
+    </html>
+  `);
+  win.document.close();
+  win.focus();
+  setTimeout(() => { win.print(); }, 350);
 }
 
 async function downloadTicketImage() {
@@ -4741,7 +4792,7 @@ let activeQuotationProduct = null;
 
 async function openRecipeQuotationModal(productId) {
   try {
-    const product = await API.getProduct(productId);
+    const [product] = await Promise.all([API.getProduct(productId), UI.ensureLogoDataUrl()]);
     activeQuotationProduct = product;
     
     document.getElementById('modal-recipe-title').innerHTML = 
@@ -4756,12 +4807,18 @@ async function openRecipeQuotationModal(productId) {
     body.innerHTML = `
       <!-- Encabezado y Métricas Técnicas -->
       <div style="background:var(--cream-50); border:1px solid var(--cream-200); border-radius:var(--radius-md); padding:14px;">
-        <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:10px;">
-          <div>
-            <span class="badge badge-mint" style="margin-bottom:4px;">${product.category}</span>
-            <div style="font-size:13px; color:var(--cream-700);">${product.description || 'Sin descripción adicional.'}</div>
-          </div>
+        <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:10px; margin-bottom:10px;">
           <div style="display:flex; align-items:center; gap:10px;">
+            ${UI.getLogoImgHtml(42, 'border-radius:10px;')}
+            <div>
+              <span class="badge badge-mint" style="margin-bottom:4px;">${product.category}</span>
+              <div style="font-size:13px; color:var(--cream-700);">${product.description || 'Sin descripción adicional.'}</div>
+            </div>
+          </div>
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-primary btn-sm" title="Exportar Ficha Técnica y Cotización a PDF o Imprimir con logo" onclick="openRecipeQuotationReport();">
+              <i class="ti ti-file-type-pdf"></i> Ficha PDF
+            </button>
             <button type="button" class="btn btn-secondary btn-sm" title="Duplicar esta receta como base" onclick="UI.closeModal('modal-recipe-quotation'); duplicateRecipe('${product.id}');">
               <i class="ti ti-copy"></i> Copiar Receta
             </button>
@@ -5379,7 +5436,8 @@ function updateSettingsPreview() {
 
   previewEl.innerHTML = `
     <div class="receipt-header" style="margin-bottom:8px; padding-bottom:8px;">
-      <h3 style="margin-bottom:2px; font-size:14px;">🥖 ${name.toUpperCase()}</h3>
+      ${UI.getLogoImgHtml(48, 'margin:0 auto 6px auto; border-radius:10px;')}
+      <h3 style="margin-bottom:2px; font-size:14px;">${name.toUpperCase()}</h3>
       <p style="margin:2px 0; font-size:12px;">${subtitle}</p>
       <p style="margin:2px 0; font-size:12px;">Tel: ${phone}</p>
       ${address ? `<p style="font-size:10px; color:#64748b; margin:2px 0;">${address}</p>` : ''}
@@ -6081,6 +6139,7 @@ async function openInvoicePreviewModal(invoiceOrId) {
   const titleEl = document.getElementById('modal-invoice-preview-title');
   if (titleEl) titleEl.innerHTML = `<i class="ti ti-file-invoice"></i> Factura #${inv.invoice_number}`;
 
+  await UI.ensureLogoDataUrl();
   renderInvoiceDocument(inv);
 
   const strip = document.getElementById('invoice-recipient-strip');
@@ -6126,11 +6185,14 @@ function renderInvoiceDocument(inv) {
 
       <!-- Encabezado Emisor + Consecutivo -->
       <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:12px; border-bottom:2px solid #0d9488; padding-bottom:12px; margin-bottom:14px;">
-        <div>
-          <div style="font-size:21px; font-weight:800; color:#0f766e;">${bName.toUpperCase()}</div>
-          <div style="font-size:12px; color:#475569;">${bSub}</div>
-          ${bTaxId ? `<div style="font-size:11px; color:#475569; margin-top:2px;"><strong>Cédula:</strong> ${bTaxId}</div>` : ''}
-          <div style="font-size:11px; color:#64748b; margin-top:2px;">Tel: ${bPhone}${bAddress ? ' • ' + bAddress : ''}</div>
+        <div style="display:flex; align-items:center; gap:12px;">
+          ${UI.getLogoImgHtml(64, 'border-radius:14px;')}
+          <div>
+            <div style="font-size:21px; font-weight:800; color:#0f766e;">${bName.toUpperCase()}</div>
+            <div style="font-size:12px; color:#475569;">${bSub}</div>
+            ${bTaxId ? `<div style="font-size:11px; color:#475569; margin-top:2px;"><strong>Cédula:</strong> ${bTaxId}</div>` : ''}
+            <div style="font-size:11px; color:#64748b; margin-top:2px;">Tel: ${bPhone}${bAddress ? ' • ' + bAddress : ''}</div>
+          </div>
         </div>
         <div style="text-align:right; background:#f8fafc; border:1.5px solid #0d9488; border-radius:8px; padding:10px 14px; min-width:210px;">
           <div style="font-size:10px; font-weight:800; color:#0f766e; text-transform:uppercase; letter-spacing:1px;">FACTURA • CONSECUTIVO</div>
@@ -6266,6 +6328,7 @@ ${bFooter}`;
 }
 
 async function generateInvoicePDF() {
+  await UI.ensureLogoDataUrl();
   const inv = activeInvoicePreview;
   const contentEl = document.getElementById('invoice-document-content');
   if (!inv || !contentEl) return null;
@@ -6334,7 +6397,8 @@ async function downloadInvoicePDF() {
   }
 }
 
-function printInvoiceDocument() {
+async function printInvoiceDocument() {
+  await UI.ensureLogoDataUrl();
   const contentEl = document.getElementById('invoice-document-content');
   if (!contentEl) return;
   const win = window.open('', '_blank', 'width=850,height=900');
@@ -6490,4 +6554,552 @@ async function shareInvoiceWhatsApp() {
   }
 
   window.open(`https://wa.me/${cleanPhone}?text=${encodeURIComponent(plainText)}`, '_blank');
+}
+
+// ==================== MÓDULO DE REPORTES PDF / IMPRESIÓN CON LOGO ====================
+let activeGenericReportMeta = { title: 'Reporte', fileName: 'Reporte-Dulce-Menta.pdf' };
+
+function getBakeryBrandInfo() {
+  const s = AppState.settings || {};
+  let bName = s.bakery_name || 'Dulce Menta';
+  let bSub = s.bakery_subtitle || 'Panadería & Repostería Artesanal';
+  if (!s.bakery_subtitle && bName.includes('—')) {
+    const parts = bName.split('—');
+    bName = parts[0].trim();
+    bSub = parts[1].trim();
+  }
+  return {
+    name: bName,
+    subtitle: bSub,
+    phone: s.phone || '+506 8888-1234',
+    address: s.address || '',
+    taxId: s.tax_id || '',
+    footer: s.receipt_footer || '¡Gracias por su preferencia!'
+  };
+}
+
+function buildBrandDocumentHeaderHtml(docTitle, metaLines = [], accentColor = '#0f766e') {
+  const b = getBakeryBrandInfo();
+  return `
+    <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:12px; border-bottom:2px solid #0d9488; padding-bottom:12px; margin-bottom:14px;">
+      <div style="display:flex; align-items:center; gap:12px;">
+        ${UI.getLogoImgHtml(60, 'border-radius:14px;')}
+        <div>
+          <div style="font-size:20px; font-weight:800; color:#0f766e;">${b.name.toUpperCase()}</div>
+          <div style="font-size:12px; color:#475569;">${b.subtitle}</div>
+          ${b.taxId ? `<div style="font-size:11px; color:#475569; margin-top:1px;"><strong>Cédula:</strong> ${b.taxId}</div>` : ''}
+          <div style="font-size:11px; color:#64748b; margin-top:2px;">Tel: ${b.phone}${b.address ? ' • ' + b.address : ''}</div>
+        </div>
+      </div>
+      <div style="text-align:right;">
+        <div style="font-size:14px; font-weight:800; color:${accentColor}; letter-spacing:0.4px;">${docTitle}</div>
+        ${metaLines.map(line => `<div style="font-size:11px; color:#475569; margin-top:2px;">${line}</div>`).join('')}
+      </div>
+    </div>
+  `;
+}
+
+function getMetricsPeriodLabel(opts) {
+  if (!opts) return 'Este Mes';
+  if (opts.start_date && opts.end_date) {
+    return opts.start_date === opts.end_date
+      ? UI.formatDate(opts.start_date)
+      : `${UI.formatDate(opts.start_date)} al ${UI.formatDate(opts.end_date)}`;
+  }
+  const map = { today: 'Hoy', week: 'Últimos 7 Días', month: 'Este Mes', all: 'Histórico Total' };
+  return map[opts.period] || 'Este Mes';
+}
+
+async function openFinancialReportModal() {
+  await UI.ensureLogoDataUrl();
+  if (!lastMetricsData) {
+    await loadMetrics(activeMetricsOptions || 'month');
+  }
+  const data = lastMetricsData;
+  if (!data) {
+    UI.showToast('No hay datos financieros cargados para generar el reporte.', 'warning');
+    return;
+  }
+
+  const b = getBakeryBrandInfo();
+  const issuedDate = UI.formatDate(new Date().toISOString().split('T')[0]);
+  const periodLabel = getMetricsPeriodLabel(activeMetricsOptions);
+  const sum = data.summary || {};
+  const topProds = data.top_products || [];
+  const prodStatus = data.products_order_status || [];
+  const ingList = data.ingredients_consumed || [];
+  const recList = data.recipes_consumed || [];
+
+  const totalIngCost = ingList.reduce((acc, it) => acc + (parseFloat(it.total_cost) || 0), 0);
+
+  const recipesHtml = recList.length > 0 ? recList.map(r => {
+    const uStr = r.yield_unit || 'unds';
+    const rCost = (r.ingredients || []).reduce((acc, i) => acc + (parseFloat(i.total_cost) || 0), 0);
+    return `
+      <div style="border:1px solid #cbd5e1; border-radius:6px; margin-bottom:10px; overflow:hidden;">
+        <div style="background:#f8fafc; padding:7px 10px; border-bottom:1px solid #e2e8f0; display:flex; justify-content:space-between; align-items:center; font-size:11px;">
+          <div><strong>${r.product_name}</strong> — <span style="color:#0369a1; font-weight:700;">${r.total_units_sold} ${uStr}</span> (${r.orders_count || 1} pedido(s))</div>
+          <div style="font-weight:800; color:#0f766e;">Insumos: ${UI.formatCurrency(rCost)}</div>
+        </div>
+        ${(r.ingredients && r.ingredients.length > 0) ? `
+          <table style="width:100%; border-collapse:collapse; font-size:10px;">
+            <thead>
+              <tr style="background:#ffffff; border-bottom:1px solid #e2e8f0; color:#475569;">
+                <th style="padding:5px 8px; text-align:left;">Ingrediente</th>
+                <th style="padding:5px 8px; text-align:center;">Cantidad Usada</th>
+                <th style="padding:5px 8px; text-align:right;">Costo Total</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${r.ingredients.map(i => `
+                <tr style="border-bottom:1px solid #f1f5f9;">
+                  <td style="padding:4px 8px;">${i.ingredient_name}</td>
+                  <td style="padding:4px 8px; text-align:center; font-weight:700;">${i.total_used} ${i.ingredient_unit}</td>
+                  <td style="padding:4px 8px; text-align:right;">${UI.formatCurrency(i.total_cost)}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        ` : ''}
+      </div>
+    `;
+  }).join('') : '';
+
+  const el = document.getElementById('report-document-content');
+  el.innerHTML = `
+    ${buildBrandDocumentHeaderHtml('REPORTE FINANCIERO & PRODUCCIÓN', [
+      `<strong>Período:</strong> ${periodLabel}`,
+      `<strong>Emitido:</strong> ${issuedDate}`
+    ])}
+
+    <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap:8px; margin-bottom:14px; text-align:center;">
+      <div style="border:1px solid #a7f3d0; background:#ecfdf5; border-radius:6px; padding:8px;">
+        <div style="font-size:10px; color:#065f46; text-transform:uppercase; font-weight:700;">Ingresos Totales</div>
+        <div style="font-size:15px; font-weight:800; color:#059669;">${UI.formatCurrency(sum.total_revenue || 0)}</div>
+        <div style="font-size:9px; color:#065f46;">${sum.total_orders || 0} pedido(s)</div>
+      </div>
+      <div style="border:1px solid #fecaca; background:#fef2f2; border-radius:6px; padding:8px;">
+        <div style="font-size:10px; color:#991b1b; text-transform:uppercase; font-weight:700;">Costo Insumos</div>
+        <div style="font-size:15px; font-weight:800; color:#dc2626;">${UI.formatCurrency(sum.total_cost || 0)}</div>
+        <div style="font-size:9px; color:#991b1b;">Materia prima</div>
+      </div>
+      <div style="border:1px solid #bfdbfe; background:#eff6ff; border-radius:6px; padding:8px;">
+        <div style="font-size:10px; color:#1e40af; text-transform:uppercase; font-weight:700;">Ganancia Neta</div>
+        <div style="font-size:15px; font-weight:800; color:#1d4ed8;">${UI.formatCurrency(sum.net_profit || 0)}</div>
+        <div style="font-size:9px; color:#1e40af;">Margen: ${sum.profit_margin_pct || 0}%</div>
+      </div>
+      <div style="border:1px solid #fed7aa; background:#fff7ed; border-radius:6px; padding:8px;">
+        <div style="font-size:10px; color:#9a3412; text-transform:uppercase; font-weight:700;">Por Cobrar</div>
+        <div style="font-size:15px; font-weight:800; color:#c2410c;">${UI.formatCurrency(sum.global_receivables || 0)}</div>
+        <div style="font-size:9px; color:#9a3412;">Saldos pendientes</div>
+      </div>
+    </div>
+
+    ${topProds.length > 0 ? `
+      <div style="font-size:12px; font-weight:800; color:#0f172a; text-transform:uppercase; margin-bottom:6px; border-bottom:1px solid #cbd5e1; padding-bottom:4px;">
+        Productos Más Vendidos
+      </div>
+      <table style="width:100%; border-collapse:collapse; font-size:11px; margin-bottom:14px;">
+        <thead>
+          <tr style="background:#f8fafc; border-bottom:2px solid #cbd5e1; color:#334155;">
+            <th style="padding:6px; text-align:left;"># / Producto</th>
+            <th style="padding:6px; text-align:center;">Unidades</th>
+            <th style="padding:6px; text-align:right;">Ventas</th>
+            <th style="padding:6px; text-align:right;">Ganancia</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${topProds.map((tp, idx) => `
+            <tr style="border-bottom:1px solid #e2e8f0;">
+              <td style="padding:5px 6px;"><strong>#${idx + 1} ${tp.name}</strong></td>
+              <td style="padding:5px 6px; text-align:center;">${tp.units_sold}</td>
+              <td style="padding:5px 6px; text-align:right; font-weight:600;">${UI.formatCurrency(tp.total_revenue)}</td>
+              <td style="padding:5px 6px; text-align:right; color:#059669; font-weight:700;">${UI.formatCurrency(tp.profit)}</td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    ` : ''}
+
+    ${prodStatus.length > 0 ? `
+      <div style="font-size:12px; font-weight:800; color:#0f172a; text-transform:uppercase; margin-bottom:6px; border-bottom:1px solid #cbd5e1; padding-bottom:4px;">
+        Estado de Pedidos por Producto
+      </div>
+      <table style="width:100%; border-collapse:collapse; font-size:11px; margin-bottom:14px;">
+        <thead>
+          <tr style="background:#f8fafc; border-bottom:2px solid #cbd5e1; color:#334155;">
+            <th style="padding:6px; text-align:left;">Producto</th>
+            <th style="padding:6px; text-align:center;">Total</th>
+            <th style="padding:6px; text-align:center;">Entregados</th>
+            <th style="padding:6px; text-align:center;">Pendientes</th>
+            <th style="padding:6px; text-align:right;">Ventas</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${prodStatus.map(p => `
+            <tr style="border-bottom:1px solid #e2e8f0;">
+              <td style="padding:5px 6px;"><strong>${p.name}</strong></td>
+              <td style="padding:5px 6px; text-align:center;">${p.total_units} ${p.yield_unit || 'und'}</td>
+              <td style="padding:5px 6px; text-align:center; color:#059669; font-weight:700;">${p.delivered_units}</td>
+              <td style="padding:5px 6px; text-align:center; color:${p.pending_units > 0 ? '#dc2626' : '#059669'}; font-weight:700;">${p.pending_units}</td>
+              <td style="padding:5px 6px; text-align:right; font-weight:600;">${UI.formatCurrency(p.total_sales || 0)}</td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    ` : ''}
+
+    ${ingList.length > 0 ? `
+      <div style="font-size:12px; font-weight:800; color:#0f172a; text-transform:uppercase; margin-bottom:6px; border-bottom:1px solid #cbd5e1; padding-bottom:4px;">
+        Consolidado de Ingredientes Usados (${ingList.length})
+      </div>
+      <table style="width:100%; border-collapse:collapse; font-size:11px; margin-bottom:14px;">
+        <thead>
+          <tr style="background:#f8fafc; border-bottom:2px solid #cbd5e1; color:#334155;">
+            <th style="padding:6px; text-align:left;">Ingrediente / Insumo</th>
+            <th style="padding:6px; text-align:left;">Categoría</th>
+            <th style="padding:6px; text-align:center;">Cantidad Usada</th>
+            <th style="padding:6px; text-align:right;">Inversión</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${ingList.map(i => `
+            <tr style="border-bottom:1px solid #e2e8f0;">
+              <td style="padding:5px 6px;"><strong>${i.ingredient_name}</strong></td>
+              <td style="padding:5px 6px; color:#64748b;">${i.ingredient_category || '—'}</td>
+              <td style="padding:5px 6px; text-align:center; font-weight:700;">${i.total_used} ${i.ingredient_unit}</td>
+              <td style="padding:5px 6px; text-align:right; font-weight:700;">${UI.formatCurrency(i.total_cost)}</td>
+            </tr>
+          `).join('')}
+        </tbody>
+        <tfoot>
+          <tr style="background:#f8fafc; border-top:2px solid #cbd5e1; font-weight:800;">
+            <td colspan="3" style="padding:6px; text-align:right;">Total Materia Prima:</td>
+            <td style="padding:6px; text-align:right; color:#0f766e;">${UI.formatCurrency(totalIngCost)}</td>
+          </tr>
+        </tfoot>
+      </table>
+    ` : ''}
+
+    ${recipesHtml ? `
+      <div style="font-size:12px; font-weight:800; color:#0f172a; text-transform:uppercase; margin-bottom:6px; border-bottom:1px solid #cbd5e1; padding-bottom:4px;">
+        Desglose por Recetas Vendidas & Insumos Usados
+      </div>
+      ${recipesHtml}
+    ` : ''}
+
+    <div style="margin-top:16px; padding-top:10px; border-top:1px dashed #cbd5e1; text-align:center; font-size:11px; color:#64748b;">
+      <div>${b.footer}</div>
+      <div style="font-size:10px; margin-top:3px;">Reporte generado por ${b.name} el ${issuedDate}</div>
+    </div>
+  `;
+
+  const todayStr = new Date().toISOString().split('T')[0];
+  activeGenericReportMeta = {
+    title: `Reporte Financiero — ${periodLabel}`,
+    fileName: `Reporte-Financiero-${todayStr}.pdf`
+  };
+  document.getElementById('modal-report-preview-title').innerHTML = `<i class="ti ti-file-analytics"></i> ${activeGenericReportMeta.title}`;
+  UI.openModal('modal-report-preview');
+}
+
+async function openInventoryHistoryReportModal() {
+  await UI.ensureLogoDataUrl();
+  const b = getBakeryBrandInfo();
+  const issuedDate = UI.formatDate(new Date().toISOString().split('T')[0]);
+  const isRecipesActive = document.getElementById('inv-hist-tab-recipes')?.classList.contains('active');
+
+  let bodyHtml = '';
+  let docTitle = '';
+  let periodLabel = '';
+  let filePrefix = 'Reporte-Consumo';
+
+  if (isRecipesActive) {
+    docTitle = 'REPORTE HISTÓRICO POR RECETAS VENDIDAS';
+    filePrefix = 'Reporte-Recetas-Insumos';
+    const fromVal = document.getElementById('inv-hist-rec-date-from')?.value;
+    const toVal = document.getElementById('inv-hist-rec-date-to')?.value;
+    periodLabel = (fromVal || toVal)
+      ? `${UI.formatDate(fromVal || toVal)} al ${UI.formatDate(toVal || fromVal)}`
+      : getMetricsPeriodLabel({ period: activeInvHistRecipesPeriod });
+
+    const list = currentInvHistRecipes || [];
+    bodyHtml = list.length > 0 ? list.map(r => {
+      const uStr = r.yield_unit || 'unds';
+      const rCost = (r.ingredients || []).reduce((acc, i) => acc + (parseFloat(i.total_cost) || 0), 0);
+      return `
+        <div style="border:1px solid #cbd5e1; border-radius:6px; margin-bottom:10px; overflow:hidden;">
+          <div style="background:#f8fafc; padding:8px 10px; border-bottom:1px solid #e2e8f0; display:flex; justify-content:space-between; align-items:center; font-size:12px;">
+            <div><strong>${r.product_name}</strong> — <span style="color:#0369a1; font-weight:800;">${r.total_units_sold} ${uStr}</span></div>
+            <div style="font-weight:800; color:#0f766e;">Total Insumos: ${UI.formatCurrency(rCost)}</div>
+          </div>
+          <table style="width:100%; border-collapse:collapse; font-size:11px;">
+            <thead>
+              <tr style="background:#ffffff; border-bottom:1px solid #cbd5e1; color:#475569;">
+                <th style="padding:5px 8px; text-align:left;">Ingrediente</th>
+                <th style="padding:5px 8px; text-align:left;">Categoría</th>
+                <th style="padding:5px 8px; text-align:center;">Cantidad Usada</th>
+                <th style="padding:5px 8px; text-align:right;">Total</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${(r.ingredients || []).map(i => `
+                <tr style="border-bottom:1px solid #f1f5f9;">
+                  <td style="padding:5px 8px; font-weight:600;">${i.ingredient_name}</td>
+                  <td style="padding:5px 8px; color:#64748b;">${i.ingredient_category || '—'}</td>
+                  <td style="padding:5px 8px; text-align:center; font-weight:700;">${i.total_used} ${i.ingredient_unit}</td>
+                  <td style="padding:5px 8px; text-align:right; font-weight:700;">${UI.formatCurrency(i.total_cost)}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      `;
+    }).join('') : '<div style="text-align:center; padding:24px; color:#64748b;">Sin recetas registradas en este período.</div>';
+  } else {
+    docTitle = 'REPORTE HISTÓRICO DE INSUMOS USADOS';
+    filePrefix = 'Reporte-Insumos-Usados';
+    const fromVal = document.getElementById('inv-hist-date-from')?.value;
+    const toVal = document.getElementById('inv-hist-date-to')?.value;
+    periodLabel = (fromVal || toVal)
+      ? `${UI.formatDate(fromVal || toVal)} al ${UI.formatDate(toVal || fromVal)}`
+      : getMetricsPeriodLabel({ period: activeInvHistPeriod });
+
+    const list = currentInvHistConsumption || [];
+    const totalCost = list.reduce((acc, it) => acc + (parseFloat(it.total_cost) || 0), 0);
+    bodyHtml = `
+      <table style="width:100%; border-collapse:collapse; font-size:11px;">
+        <thead>
+          <tr style="background:#0f766e; color:#ffffff;">
+            <th style="padding:7px 8px; text-align:left;">Insumo</th>
+            <th style="padding:7px 8px; text-align:left;">Categoría</th>
+            <th style="padding:7px 8px; text-align:center;">Cantidad Usada</th>
+            <th style="padding:7px 8px; text-align:right;">Costo Unit.</th>
+            <th style="padding:7px 8px; text-align:right;">Total Consumido</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${list.length > 0 ? list.map(i => `
+            <tr style="border-bottom:1px solid #e2e8f0;">
+              <td style="padding:6px 8px; font-weight:700;">${i.ingredient_name}</td>
+              <td style="padding:6px 8px; color:#64748b;">${i.ingredient_category || '—'}</td>
+              <td style="padding:6px 8px; text-align:center; font-weight:700;">${i.total_used} ${i.ingredient_unit}</td>
+              <td style="padding:6px 8px; text-align:right;">${UI.formatCurrency(i.cost_per_unit)}/${i.ingredient_unit}</td>
+              <td style="padding:6px 8px; text-align:right; font-weight:700;">${UI.formatCurrency(i.total_cost)}</td>
+            </tr>
+          `).join('') : '<tr><td colspan="5" style="padding:18px; text-align:center; color:#64748b;">Sin consumo registrado.</td></tr>'}
+        </tbody>
+        <tfoot>
+          <tr style="background:#f8fafc; border-top:2px solid #cbd5e1; font-weight:800;">
+            <td colspan="4" style="padding:8px; text-align:right;">Total Invertido en Insumos:</td>
+            <td style="padding:8px; text-align:right; color:#0f766e;">${UI.formatCurrency(totalCost)}</td>
+          </tr>
+        </tfoot>
+      </table>
+    `;
+  }
+
+  document.getElementById('report-document-content').innerHTML = `
+    ${buildBrandDocumentHeaderHtml(docTitle, [
+      `<strong>Período:</strong> ${periodLabel}`,
+      `<strong>Emitido:</strong> ${issuedDate}`
+    ])}
+    ${bodyHtml}
+    <div style="margin-top:16px; padding-top:10px; border-top:1px dashed #cbd5e1; text-align:center; font-size:11px; color:#64748b;">
+      <div>${b.footer}</div>
+      <div style="font-size:10px; margin-top:3px;">Documento generado por ${b.name} el ${issuedDate}</div>
+    </div>
+  `;
+
+  const todayStr = new Date().toISOString().split('T')[0];
+  activeGenericReportMeta = {
+    title: `${docTitle} (${periodLabel})`,
+    fileName: `${filePrefix}-${todayStr}.pdf`
+  };
+  document.getElementById('modal-report-preview-title').innerHTML = `<i class="ti ti-file-analytics"></i> ${activeGenericReportMeta.title}`;
+  UI.openModal('modal-report-preview');
+}
+
+async function openRecipeQuotationReport() {
+  const product = activeQuotationProduct;
+  if (!product) return;
+  await UI.ensureLogoDataUrl();
+
+  const b = getBakeryBrandInfo();
+  const issuedDate = UI.formatDate(new Date().toISOString().split('T')[0]);
+  const qty = Math.max(1, parseFloat(document.getElementById('quote-qty-input')?.value) || 1);
+  const yieldQty = product.yield_quantity || 1;
+  const rawWeight = product.raw_weight || 0;
+  const rawUnit = product.raw_weight_unit || 'g';
+  const totalSale = (parseFloat(product.sale_price) || 0) * qty;
+  const totalCost = (parseFloat(product.unit_cost) || 0) * qty;
+  const totalProfit = totalSale - totalCost;
+  const totalWeight = rawWeight > 0 ? (rawWeight * qty) : 0;
+
+  document.getElementById('report-document-content').innerHTML = `
+    ${buildBrandDocumentHeaderHtml('FICHA TÉCNICA & COTIZACIÓN', [
+      `<strong>Producto:</strong> ${product.name}`,
+      `<strong>Emitido:</strong> ${issuedDate}`
+    ])}
+
+    <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:10px 12px; margin-bottom:14px; display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px; font-size:12px;">
+      <div>
+        <div style="font-size:10px; color:#64748b; text-transform:uppercase; font-weight:700;">Receta / Producto</div>
+        <div style="font-size:16px; font-weight:800; color:#0f172a;">${product.name}</div>
+        <div style="font-size:11px; color:#475569;">Categoría: ${product.category} • Rinde: ${yieldQty} ${product.yield_unit}</div>
+      </div>
+      <div style="text-align:right;">
+        <div style="font-size:10px; color:#64748b; text-transform:uppercase; font-weight:700;">Cotización para</div>
+        <div style="font-size:18px; font-weight:900; color:#0f766e;">${qty} ${product.yield_unit}</div>
+        <div style="font-size:11px; color:#475569;">Precio unitario: <strong>${UI.formatCurrency(product.sale_price)}</strong></div>
+      </div>
+    </div>
+
+    <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap:8px; margin-bottom:14px; text-align:center;">
+      <div style="border:1px solid #e2e8f0; border-radius:6px; padding:8px;">
+        <div style="font-size:10px; color:#64748b; text-transform:uppercase; font-weight:700;">Masa Requerida</div>
+        <div style="font-size:14px; font-weight:800;">${totalWeight > 0 ? `${totalWeight} ${rawUnit}` : '—'}</div>
+      </div>
+      <div style="border:1px solid #fecaca; background:#fef2f2; border-radius:6px; padding:8px;">
+        <div style="font-size:10px; color:#991b1b; text-transform:uppercase; font-weight:700;">Costo Insumos</div>
+        <div style="font-size:14px; font-weight:800; color:#dc2626;">${UI.formatCurrency(totalCost)}</div>
+      </div>
+      <div style="border:1px solid #a7f3d0; background:#ecfdf5; border-radius:6px; padding:8px;">
+        <div style="font-size:10px; color:#065f46; text-transform:uppercase; font-weight:700;">Total Venta</div>
+        <div style="font-size:14px; font-weight:800; color:#059669;">${UI.formatCurrency(totalSale)}</div>
+      </div>
+      <div style="border:1px solid #bfdbfe; background:#eff6ff; border-radius:6px; padding:8px;">
+        <div style="font-size:10px; color:#1e40af; text-transform:uppercase; font-weight:700;">Utilidad Est.</div>
+        <div style="font-size:14px; font-weight:800; color:#1d4ed8;">${UI.formatCurrency(totalProfit)}</div>
+      </div>
+    </div>
+
+    <div style="font-size:12px; font-weight:800; color:#0f172a; text-transform:uppercase; margin-bottom:6px; border-bottom:1px solid #cbd5e1; padding-bottom:4px;">
+      Ingredientes Requeridos (${qty} ${product.yield_unit})
+    </div>
+    <table style="width:100%; border-collapse:collapse; font-size:11px;">
+      <thead>
+        <tr style="background:#0f766e; color:#ffffff;">
+          <th style="padding:7px 8px; text-align:left;">Ingrediente / Insumo</th>
+          <th style="padding:7px 8px; text-align:center;">Por 1 ${product.yield_unit}</th>
+          <th style="padding:7px 8px; text-align:center;">Para ${qty} ${product.yield_unit}</th>
+          <th style="padding:7px 8px; text-align:right;">Costo Total</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${(product.recipe && product.recipe.length > 0) ? product.recipe.map(r => {
+          const reqQty = Math.round((parseFloat(r.unit_quantity) || 0) * qty * 100) / 100;
+          const reqCost = (parseFloat(r.unit_cost) || 0) * qty;
+          return `
+            <tr style="border-bottom:1px solid #e2e8f0;">
+              <td style="padding:6px 8px;"><strong>${r.ingredient_name}</strong></td>
+              <td style="padding:6px 8px; text-align:center;">${r.unit_quantity} ${r.ingredient_unit}</td>
+              <td style="padding:6px 8px; text-align:center; font-weight:700; color:#0f766e;">${reqQty} ${r.ingredient_unit}</td>
+              <td style="padding:6px 8px; text-align:right; font-weight:700;">${UI.formatCurrency(reqCost)}</td>
+            </tr>
+          `;
+        }).join('') : '<tr><td colspan="4" style="padding:16px; text-align:center; color:#64748b;">Sin ingredientes configurados.</td></tr>'}
+      </tbody>
+    </table>
+
+    <div style="margin-top:16px; padding-top:10px; border-top:1px dashed #cbd5e1; text-align:center; font-size:11px; color:#64748b;">
+      <div>${b.footer}</div>
+      <div style="font-size:10px; margin-top:3px;">Ficha generada por ${b.name} el ${issuedDate}</div>
+    </div>
+  `;
+
+  const safeName = (product.name || 'Receta').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9_-]+/g, '-');
+  activeGenericReportMeta = {
+    title: `Ficha Técnica — ${product.name}`,
+    fileName: `Ficha-${safeName}-${qty}und.pdf`
+  };
+  document.getElementById('modal-report-preview-title').innerHTML = `<i class="ti ti-tools-kitchen-2"></i> ${activeGenericReportMeta.title}`;
+  UI.openModal('modal-report-preview');
+}
+
+async function downloadGenericReportPDF() {
+  await UI.ensureLogoDataUrl();
+  const contentEl = document.getElementById('report-document-content');
+  if (!contentEl) return;
+  if (typeof html2canvas === 'undefined' || !window.jspdf || !window.jspdf.jsPDF) {
+    printGenericReport();
+    return;
+  }
+
+  const btn = document.getElementById('btn-download-report-pdf');
+  const origHtml = btn ? btn.innerHTML : '';
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = '<i class="ti ti-loader ti-spin"></i> Generando PDF...';
+  }
+  try {
+    const canvas = await html2canvas(contentEl, {
+      scale: 2,
+      backgroundColor: '#ffffff',
+      useCORS: true,
+      logging: false
+    });
+    const { jsPDF } = window.jspdf;
+    const pdf = new jsPDF('p', 'mm', 'letter');
+    const pageWidth = pdf.internal.pageSize.getWidth();
+    const pageHeight = pdf.internal.pageSize.getHeight();
+    const margin = 10;
+    const usableWidth = pageWidth - margin * 2;
+    const usableHeight = pageHeight - margin * 2;
+    const imgWidth = usableWidth;
+    const imgHeight = (canvas.height * imgWidth) / canvas.width;
+    const imgData = canvas.toDataURL('image/png');
+
+    let heightLeft = imgHeight;
+    let position = margin;
+    pdf.addImage(imgData, 'PNG', margin, position, imgWidth, imgHeight);
+    heightLeft -= usableHeight;
+    while (heightLeft > 1) {
+      position = heightLeft - imgHeight + margin;
+      pdf.addPage();
+      pdf.addImage(imgData, 'PNG', margin, position, imgWidth, imgHeight);
+      heightLeft -= usableHeight;
+    }
+
+    const fileName = activeGenericReportMeta.fileName || 'Reporte-Dulce-Menta.pdf';
+    pdf.save(fileName);
+    UI.showToast(`¡PDF descargado: ${fileName}!`, 'success');
+  } catch (err) {
+    console.error('Error generando PDF del reporte:', err);
+    UI.showToast('Error al generar PDF: ' + err.message, 'error');
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = origHtml;
+    }
+  }
+}
+
+async function printGenericReport() {
+  await UI.ensureLogoDataUrl();
+  const contentEl = document.getElementById('report-document-content');
+  if (!contentEl) return;
+  const win = window.open('', '_blank', 'width=880,height=920');
+  if (!win) {
+    window.print();
+    return;
+  }
+  win.document.write(`
+    <!DOCTYPE html>
+    <html lang="es">
+    <head>
+      <meta charset="UTF-8">
+      <title>${activeGenericReportMeta.title || 'Reporte — Dulce Menta'}</title>
+      <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600;700;800;900&display=swap" rel="stylesheet">
+      <style>
+        body { font-family: 'Outfit', sans-serif; margin: 20px; color: #0f172a; background: #fff; }
+        @media print { body { margin: 0; } }
+      </style>
+    </head>
+    <body>${contentEl.innerHTML}</body>
+    </html>
+  `);
+  win.document.close();
+  win.focus();
+  setTimeout(() => { win.print(); }, 350);
 }
