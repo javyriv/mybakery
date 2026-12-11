@@ -39,7 +39,9 @@
   <!-- HEADER -->
   <header class="app-header">
     <div class="brand-container">
-      <div class="brand-logo"><i class="ti ti-cake"></i></div>
+      <div class="brand-logo" style="padding:0; background:transparent; box-shadow:none; overflow:hidden;"><img
+          src="icons/logo-dulce-menta.png" alt="Dulce Menta"
+          style="width:100%; height:100%; object-fit:contain; border-radius:inherit; display:block;"></div>
       <div class="brand-text">
         <h1 id="header-bakery-name">Dulce Menta</h1>
         <span id="header-bakery-subtitle">Panadería & Repostería</span>
@@ -516,6 +518,10 @@
         <div class="card-header" style="flex-wrap:wrap; gap:10px;">
           <div class="card-title"><i class="ti ti-chart-bar"></i> Rendimiento Financiero</div>
           <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <button class="btn btn-primary btn-sm" onclick="openFinancialReportModal()"
+              title="Generar Reporte Financiero y de Producción en PDF o para imprimir con el logo">
+              <i class="ti ti-file-type-pdf"></i> Reporte PDF / Imprimir
+            </button>
             <button class="btn btn-secondary btn-sm" onclick="openInventoryHistoryModal()"
               title="Consultar histórico de ingredientes y recetas consumidas">
               <i class="ti ti-history"></i> Histórico Insumos
@@ -1481,7 +1487,7 @@
       </div>
       <div id="ticket-content" class="digital-receipt"></div>
       <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; margin-top:14px;">
-        <button class="btn btn-secondary" onclick="window.print()"><i class="ti ti-printer"></i> Imprimir / PDF</button>
+        <button class="btn btn-secondary" onclick="printTicketDocument()"><i class="ti ti-printer"></i> Imprimir / PDF</button>
         <button class="btn btn-secondary" id="btn-download-ticket" onclick="downloadTicketImage()"><i
             class="ti ti-download"></i> Descargar Imagen</button>
         <button class="btn btn-secondary" id="btn-share-email" onclick="shareTicketEmail()"><i class="ti ti-mail"></i>
@@ -1532,10 +1538,8 @@
     style="z-index: 10000; backdrop-filter: blur(8px); background: rgba(4, 47, 46, 0.78);">
     <div class="modal-sheet" style="max-width: 420px; text-align: left; margin: auto;">
       <div style="text-align: center; margin-bottom: 20px;">
-        <div
-          style="width: 62px; height: 62px; background: linear-gradient(135deg, var(--primary-600), var(--primary-800)); color: #fff; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 32px; box-shadow: var(--shadow-mint); margin-bottom: 10px;">
-          <i class="ti ti-cake"></i>
-        </div>
+        <img src="icons/logo-dulce-menta.png" alt="Dulce Menta"
+          style="width: 78px; height: 78px; object-fit: contain; border-radius: 18px; box-shadow: var(--shadow-mint); margin: 0 auto 10px auto; display: block;">
         <h3 style="font-size: 22px; font-weight: 800; color: var(--primary-950); margin-bottom: 4px;">Dulce Menta</h3>
         <p style="font-size: 13px; color: var(--cream-700);">Ingresa tus credenciales para acceder al sistema</p>
       </div>
@@ -1771,7 +1775,13 @@
     <div class="modal-card modal-lg" style="max-width:850px; max-height:90vh; display:flex; flex-direction:column;">
       <div class="modal-header">
         <div class="modal-title"><i class="ti ti-history"></i> Histórico de Consumo & Movimientos</div>
-        <button class="btn-close-modal" onclick="closeModal('modal-inventory-history')">&times;</button>
+        <div style="display:flex; align-items:center; gap:8px;">
+          <button class="btn btn-primary btn-sm" onclick="openInventoryHistoryReportModal()"
+            title="Generar PDF o imprimir el reporte histórico actual con el logo">
+            <i class="ti ti-file-type-pdf"></i> Reporte PDF
+          </button>
+          <button class="btn-close-modal" onclick="closeModal('modal-inventory-history')">&times;</button>
+        </div>
       </div>
 
       <div class="filter-tabs" style="margin-bottom:12px;">
@@ -2158,10 +2168,34 @@
     </div>
   </div>
 
+  <!-- MODAL: VISTA PREVIA DE REPORTES & FICHAS TÉCNICAS (PDF / IMPRIMIR CON LOGO) -->
+  <div id="modal-report-preview" class="modal-overlay" style="z-index: 165;">
+    <div class="modal-sheet" style="max-width: 820px; max-height: 92vh; display:flex; flex-direction:column;">
+      <div class="modal-header">
+        <div class="modal-title" id="modal-report-preview-title"><i class="ti ti-file-analytics"></i> Reporte</div>
+        <button class="btn-close-modal" onclick="closeModal('modal-report-preview')">&times;</button>
+      </div>
+      <div style="overflow-y:auto; flex:1; padding:4px 2px; background:#e2e8f0; border-radius:var(--radius-md);">
+        <div id="report-document-content"
+          style="background:#ffffff; color:#0f172a; padding:24px; margin:8px auto; max-width:740px; border-radius:8px; box-shadow:0 4px 16px rgba(15,23,42,0.12); font-family:'Outfit', sans-serif;">
+          <!-- Se genera dinámicamente -->
+        </div>
+      </div>
+      <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; margin-top:12px;">
+        <button class="btn btn-primary" id="btn-download-report-pdf" onclick="downloadGenericReportPDF()">
+          <i class="ti ti-file-type-pdf"></i> Descargar PDF
+        </button>
+        <button class="btn btn-secondary" onclick="printGenericReport()">
+          <i class="ti ti-printer"></i> Imprimir
+        </button>
+      </div>
+    </div>
+  </div>
+
   <!-- SCRIPTS -->
-  <script src="js/api.js?v=15"></script>
-  <script src="js/ui.js?v=15"></script>
-  <script src="js/app.js?v=15"></script>
+  <script src="js/api.js?v=16"></script>
+  <script src="js/ui.js?v=16"></script>
+  <script src="js/app.js?v=16"></script>
 </body>
 
 </html>
