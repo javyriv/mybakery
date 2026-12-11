@@ -215,7 +215,7 @@ router.get('/', (req, res) => {
         `);
 
         // Resumen detallado del estado de pedidos por producto (Entregados vs. Pendientes)
-        const productsOrderStatus = query(`
+        const productsOrderStatusRaw = query(`
             SELECT 
                 p.id,
                 p.name,
@@ -238,6 +238,56 @@ router.get('/', (req, res) => {
             GROUP BY p.id
             ORDER BY pending_units DESC, total_units DESC
         `);
+
+        // Detalle de pedidos por producto (para ver clientes, fechas y estatus al hacer clic)
+        const productOrderDetails = query(`
+            SELECT
+                oi.product_id,
+                o.id as order_id,
+                o.order_number,
+                o.customer_id,
+                COALESCE(c.name, '—') as customer_name,
+                COALESCE(c.phone, '') as customer_phone,
+                o.delivery_date,
+                COALESCE(o.delivery_time, '') as delivery_time,
+                COALESCE(o.delivery_type, 'RETIRO') as delivery_type,
+                o.status,
+                o.payment_status,
+                COALESCE(o.total_amount, 0) as order_total,
+                COALESCE(o.total_paid, 0) as order_paid,
+                COALESCE(o.notes, '') as notes,
+                SUM(oi.quantity) as quantity,
+                SUM(oi.subtotal) as subtotal
+            FROM order_items oi
+            JOIN orders o ON oi.order_id = o.id
+            LEFT JOIN customers c ON o.customer_id = c.id
+            ${dateFilterOrders}
+            GROUP BY oi.product_id, o.id
+            ORDER BY
+                CASE o.status
+                    WHEN 'PENDIENTE' THEN 1
+                    WHEN 'EN_PREPARACION' THEN 2
+                    WHEN 'LISTO' THEN 3
+                    WHEN 'ENTREGADO' THEN 4
+                    ELSE 5
+                END ASC,
+                o.delivery_date ASC,
+                o.id DESC
+        `);
+
+        const detailsByProduct = {};
+        for (const row of productOrderDetails) {
+            if (!detailsByProduct[row.product_id]) detailsByProduct[row.product_id] = [];
+            detailsByProduct[row.product_id].push({
+                ...row,
+                order_balance: Math.max(0, Math.round(((row.order_total || 0) - (row.order_paid || 0)) * 100) / 100)
+            });
+        }
+
+        const productsOrderStatus = productsOrderStatusRaw.map(p => ({
+            ...p,
+            orders: detailsByProduct[p.id] || []
+        }));
 
         res.json({
             period: period || (start_date && end_date ? `${start_date} al ${end_date}` : (date || 'custom')),

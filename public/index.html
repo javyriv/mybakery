@@ -627,7 +627,7 @@
                 por Producto
               </h4>
               <p style="font-size:12px; color:var(--cream-600); margin:2px 0 0 0;">
-                Resumen de unidades entregadas vs. pendientes de entrega por receta o producto
+                Resumen de unidades entregadas vs. pendientes — <strong>haz clic en cualquier producto</strong> para ver el detalle de pedidos y estatus
               </p>
             </div>
             <div class="filter-tabs" style="margin-bottom:0;">
@@ -657,75 +657,6 @@
                 <!-- Se llena dinámicamente -->
               </tbody>
             </table>
-          </div>
-        </div>
-
-        <!-- TABLA: CANTIDADES DE INGREDIENTES USADOS EN EL PERÍODO -->
-        <div
-          style="background:#fff; border-radius:var(--radius-md); padding:16px; border:1px solid var(--cream-200); margin-top:16px;">
-          <div
-            style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
-            <div>
-              <h4
-                style="font-size:15px; font-weight:700; color:var(--cream-800); margin:0; display:flex; align-items:center; gap:6px;">
-                <i class="ti ti-tools-kitchen-2" style="color:var(--primary-600); font-size:18px;"></i> Cantidades de
-                Ingredientes Usados
-              </h4>
-              <p style="font-size:12px; color:var(--cream-600); margin:2px 0 0 0;">
-                Materia prima y cantidades exactas utilizadas en los pedidos del período seleccionado
-              </p>
-            </div>
-            <div style="display:flex; gap:8px; align-items:center;">
-              <input type="text" id="metrics-ingredient-search" class="form-control"
-                placeholder="🔍 Buscar insumo o receta..." style="max-width:210px; min-height:36px; font-size:12px;"
-                oninput="renderMetricsIngredientsTable(); renderMetricsRecipesTable();">
-            </div>
-          </div>
-
-          <!-- TABS DE VISTA: CONSOLIDADO VS POR RECETAS VENDIDAS -->
-          <div class="filter-tabs" style="margin-bottom:12px;">
-            <button class="tab-chip active" id="metrics-tab-ing-global"
-              onclick="switchMetricsIngredientsView('global')">
-              <i class="ti ti-list"></i> Consolidado Global de Insumos
-            </button>
-            <button class="tab-chip" id="metrics-tab-ing-recipes" onclick="switchMetricsIngredientsView('recipes')">
-              <i class="ti ti-cake"></i> Por Recetas Vendidas & Insumos Usados
-            </button>
-          </div>
-
-          <!-- VISTA 1: CONSOLIDADO GLOBAL -->
-          <div id="metrics-ingredients-consolidated-container" style="overflow-x:auto;">
-            <table style="width:100%; border-collapse:collapse; min-width:620px; font-size:13px;">
-              <thead>
-                <tr
-                  style="border-bottom:2px solid var(--cream-200); background:var(--cream-50); color:var(--cream-800); text-transform:uppercase; font-size:11px; letter-spacing:0.5px;">
-                  <th style="padding:10px 12px; text-align:left;">Ingrediente / Insumo</th>
-                  <th style="padding:10px 8px; text-align:left;">Categoría</th>
-                  <th style="padding:10px 8px; text-align:center;">Cantidad Total Usada</th>
-                  <th style="padding:10px 8px; text-align:right;">Costo Unitario</th>
-                  <th style="padding:10px 12px; text-align:right;">Inversión Total</th>
-                  <th style="padding:10px 8px; text-align:center;">Pedidos que lo usaron</th>
-                </tr>
-              </thead>
-              <tbody id="metrics-ingredients-tbody">
-                <!-- Se llena dinámicamente -->
-              </tbody>
-              <tfoot>
-                <tr
-                  style="border-top:2px solid var(--cream-300); background:var(--cream-50); font-weight:700; font-size:13px;">
-                  <td colspan="4" style="padding:10px 12px; text-align:right; color:var(--cream-900);">Total Materia
-                    Prima Invertida:</td>
-                  <td id="metrics-ingredients-total-cost"
-                    style="padding:10px 12px; text-align:right; color:var(--primary-800);">₡0</td>
-                  <td></td>
-                </tr>
-              </tfoot>
-            </table>
-          </div>
-
-          <!-- VISTA 2: DESGLOSE POR RECETAS VENDIDAS -->
-          <div id="metrics-ingredients-recipes-container" style="display:none; flex-direction:column; gap:14px;">
-            <!-- Se llena dinámicamente con renderMetricsRecipesTable() -->
           </div>
         </div>
       </div>
@@ -2215,6 +2146,35 @@
     </div>
   </div>
 
+  <!-- MODAL: DETALLE DE PEDIDOS POR PRODUCTO (PENDIENTES Y ESTATUS) -->
+  <div id="modal-product-orders-detail" class="modal-overlay" style="z-index: 148;">
+    <div class="modal-sheet" style="max-width: 820px; max-height: 92vh; display:flex; flex-direction:column;">
+      <div class="modal-header">
+        <div>
+          <div class="modal-title" id="modal-prod-detail-title"><i class="ti ti-package"></i> Detalle de Pedidos por Producto</div>
+          <div id="modal-prod-detail-subtitle" style="font-size:12px; color:var(--cream-600); margin-top:2px;"></div>
+        </div>
+        <button class="btn-close-modal" onclick="closeModal('modal-product-orders-detail')">&times;</button>
+      </div>
+
+      <div id="modal-prod-detail-kpis" class="stats-grid" style="margin-bottom:12px;"></div>
+
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+        <div class="filter-tabs" style="margin-bottom:0;">
+          <button class="tab-chip active" id="prod-det-chip-pending" onclick="filterProductOrdersDetail('pending')">⏳ Pendientes</button>
+          <button class="tab-chip" id="prod-det-chip-all" onclick="filterProductOrdersDetail('all')">Todos</button>
+          <button class="tab-chip" id="prod-det-chip-delivered" onclick="filterProductOrdersDetail('delivered')">✅ Entregados</button>
+        </div>
+        <input type="text" id="prod-det-search" class="form-control"
+          placeholder="🔍 Buscar cliente o # pedido..." style="max-width:220px; min-height:34px; font-size:12px;"
+          oninput="renderProductOrdersDetailList()">
+      </div>
+
+      <div id="modal-prod-detail-list" style="overflow-y:auto; flex:1; display:flex; flex-direction:column; gap:8px; padding-right:2px;">
+      </div>
+    </div>
+  </div>
+
   <!-- MODAL: VISTA PREVIA DE REPORTES & FICHAS TÉCNICAS (PDF / IMPRIMIR CON LOGO) -->
   <div id="modal-report-preview" class="modal-overlay" style="z-index: 165;">
     <div class="modal-sheet" style="max-width: 820px; max-height: 92vh; display:flex; flex-direction:column;">
@@ -2240,9 +2200,9 @@
   </div>
 
   <!-- SCRIPTS -->
-  <script src="js/api.js?v=17"></script>
-  <script src="js/ui.js?v=17"></script>
-  <script src="js/app.js?v=17"></script>
+  <script src="js/api.js?v=18"></script>
+  <script src="js/ui.js?v=18"></script>
+  <script src="js/app.js?v=18"></script>
 </body>
 
 </html>
