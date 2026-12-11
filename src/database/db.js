@@ -55,6 +55,9 @@ function getDb() {
                 }
             }
         };
+
+        // Aplicar migraciones incrementales seguras si las tablas ya existen
+        applyIncrementalMigrations(dbInstance);
     } catch (err) {
         console.error('Error inicializando SQLite:', err);
         throw err;
@@ -63,7 +66,33 @@ function getDb() {
     return dbInstance;
 }
 
-// Inicializar tablas según schema.sql
+function applyIncrementalMigrations(db) {
+    try {
+        const tables = db.query("SELECT name FROM sqlite_master WHERE type='table'").map(t => t.name);
+        if (tables.includes('customers')) {
+            const cols = db.query('PRAGMA table_info(customers)').map(c => c.name);
+            if (!cols.includes('client_type')) {
+                db.exec("ALTER TABLE customers ADD COLUMN client_type TEXT NOT NULL DEFAULT 'VENTA_DIRECTA';");
+            }
+            if (!cols.includes('association_name')) {
+                db.exec("ALTER TABLE customers ADD COLUMN association_name TEXT DEFAULT '';");
+            }
+            if (!cols.includes('association_commission_pct')) {
+                db.exec("ALTER TABLE customers ADD COLUMN association_commission_pct REAL;");
+            }
+        }
+        if (tables.includes('settings')) {
+            const assocSetting = db.get("SELECT value FROM settings WHERE key = 'association_commission_pct'");
+            if (!assocSetting) {
+                db.run("INSERT OR IGNORE INTO settings (key, value) VALUES ('association_commission_pct', '10')");
+            }
+        }
+    } catch (migErr) {
+        console.warn('Advertencia en migración de clientes:', migErr.message);
+    }
+}
+
+// Inicializar tablas según schema.sql y aplicar migraciones seguras
 function initSchema() {
     const db = getDb();
     const schemaFile = path.join(__dirname, 'schema.sql');
@@ -71,6 +100,7 @@ function initSchema() {
         const sql = fs.readFileSync(schemaFile, 'utf8');
         db.exec(sql);
     }
+    applyIncrementalMigrations(db);
 }
 
 module.exports = {

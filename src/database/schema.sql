@@ -62,6 +62,9 @@ CREATE TABLE IF NOT EXISTS customers (
     email TEXT,
     address TEXT,
     notes TEXT,
+    client_type TEXT NOT NULL DEFAULT 'VENTA_DIRECTA',
+    association_name TEXT DEFAULT '',
+    association_commission_pct REAL,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );

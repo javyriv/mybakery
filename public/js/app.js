@@ -964,7 +964,9 @@ function switchCustomersSubTab(tab, opts = {}) {
 function openCustomerStatusDetail(customerId) {
   const sel = document.getElementById('cust-status-customer-select');
   const debtSel = document.getElementById('cust-status-debt-filter');
+  const typeSel = document.getElementById('cust-status-type-filter');
   if (debtSel) debtSel.value = 'all';
+  if (typeSel) typeSel.value = 'all';
   if (sel) sel.value = String(customerId);
   switchCustomersSubTab('status', { customerId, debtFilter: 'all', period: 'all' });
 }
@@ -1042,15 +1044,111 @@ function clearCustomerStatusCustomRange() {
   filterCustomerStatusPeriod('month');
 }
 
+let activeCustomersDirectoryType = 'ALL';
+let activeStatementContext = null;
+
+function getDefaultAssociationPct() {
+  const raw = AppState.settings && AppState.settings.association_commission_pct;
+  if (raw !== undefined && raw !== null && raw !== '') {
+    const parsed = parseFloat(raw);
+    if (!isNaN(parsed) && parsed >= 0) return parsed;
+  }
+  return 10;
+}
+
+function getClientTypeBadgeHtml(c) {
+  const isAssoc = (c.client_type || 'VENTA_DIRECTA') === 'ASOCIACION';
+  if (isAssoc) {
+    const pct = c.effective_commission_pct !== undefined ? c.effective_commission_pct : getDefaultAssociationPct();
+    const assocLabel = c.association_name ? c.association_name : 'Asociación';
+    return `<span class="badge badge-info" style="font-size:10px; text-transform:none;"><i class="ti ti-building"></i> ${assocLabel} (${pct}%)</span>`;
+  }
+  return `<span class="badge badge-neutral" style="font-size:10px; text-transform:none;"><i class="ti ti-shopping-bag"></i> Venta Directa</span>`;
+}
+
+function filterCustomersDirectoryType(type) {
+  activeCustomersDirectoryType = type;
+  ['ALL', 'VENTA_DIRECTA', 'ASOCIACION'].forEach(t => {
+    const btn = document.getElementById(`cust-dir-type-${t}`);
+    if (btn) btn.classList.toggle('active', t === type);
+  });
+  renderCustomersList();
+}
+
+async function openAssociationPctQuickConfig() {
+  const current = getDefaultAssociationPct();
+  const input = prompt(
+    `Porcentaje de retribución por defecto para clientes de Asociación (%):\n\n(Actualmente: ${current}% — aplica a los clientes de Asociación que no tengan un porcentaje personalizado)`,
+    String(current)
+  );
+  if (input === null) return;
+  const val = parseFloat(input);
+  if (isNaN(val) || val < 0 || val > 100) {
+    UI.showToast('Ingresa un porcentaje válido entre 0 y 100.', 'warning');
+    return;
+  }
+  try {
+    const updatedSettings = { ...(AppState.settings || {}), association_commission_pct: String(val) };
+    await API.saveSettings(updatedSettings);
+    AppState.settings = updatedSettings;
+    applySettingsToUI();
+    await refreshCustomersState();
+    renderCustomersList();
+    if (activeCustomersSubTab === 'status') loadCustomerStatusReport();
+    UI.showToast(`Retribución por defecto para Asociación actualizada a ${val}%`, 'success');
+  } catch (err) {
+    UI.showToast('Error guardando porcentaje: ' + err.message, 'error');
+  }
+}
+
+function toggleCustomerAssociationFields() {
+  const typeEl = document.getElementById('cust-client-type-select');
+  const box = document.getElementById('cust-association-fields');
+  if (!typeEl || !box) return;
+  box.style.display = typeEl.value === 'ASOCIACION' ? 'block' : 'none';
+  const hint = document.getElementById('cust-modal-default-pct-hint');
+  if (hint) hint.textContent = `${getDefaultAssociationPct()}%`;
+}
+
+function getActiveCustomerStatusPeriodLabel() {
+  const opts = activeCustomerStatusOptions || { period: 'month' };
+  const monthEl = document.getElementById('cust-status-month-picker');
+  if (monthEl && monthEl.value) {
+    const [y, m] = monthEl.value.split('-').map(Number);
+    const months = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+    return `${months[(m - 1) % 12]} ${y}`;
+  }
+  if (opts.start_date && opts.end_date) {
+    return `${UI.formatDate(opts.start_date)} al ${UI.formatDate(opts.end_date)}`;
+  }
+  if (opts.date) return UI.formatDate(opts.date);
+  if (opts.period === 'today') return `Hoy (${UI.formatDate(new Date().toISOString().split('T')[0])})`;
+  if (opts.period === 'week') return 'Últimos 7 días';
+  if (opts.period === 'month') {
+    const now = new Date();
+    const months = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+    return `${months[now.getMonth()]} ${now.getFullYear()} (Este Mes)`;
+  }
+  if (opts.period === 'prev_month') {
+    const now = new Date();
+    const prev = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+    const months = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+    return `${months[prev.getMonth()]} ${prev.getFullYear()} (Mes Anterior)`;
+  }
+  return 'Histórico Total';
+}
+
 async function loadCustomerStatusReport() {
   const container = document.getElementById('cust-status-report-container');
   if (!container) return;
 
   const customerId = document.getElementById('cust-status-customer-select')?.value || '';
+  const clientType = document.getElementById('cust-status-type-filter')?.value || 'all';
   const debtFilter = document.getElementById('cust-status-debt-filter')?.value || 'all';
 
   const params = { ...activeCustomerStatusOptions };
   if (customerId) params.customer_id = customerId;
+  else if (clientType && clientType !== 'all') params.client_type = clientType;
   if (debtFilter && debtFilter !== 'all') params.debt_filter = debtFilter;
 
   try {
@@ -1073,21 +1171,35 @@ function renderCustomerStatusReport(data) {
     const orders = data.orders || [];
     const payments = data.payments || [];
     const unpaidDates = c.unpaid_dates || [];
-    const cleanPhone = c.phone ? c.phone.replace(/[^0-9]/g, '') : '';
+    const isAssoc = c.client_type === 'ASOCIACION';
+    const effPct = c.effective_commission_pct || 0;
 
-    let whatsappDebtUrl = null;
-    if (cleanPhone) {
-      const s = AppState.settings || {};
-      const bakeryName = s.bakery_name || 'Dulce Menta';
-      let msg = `Hola ${c.name}, te saludamos de ${bakeryName}. `;
-      if (c.pending_balance > 0.01) {
-        const datesText = unpaidDates.map(u => `• ${UI.formatDate(u.delivery_date)} (#${u.order_number}): pendiente ${UI.formatCurrency(u.balance)}`).join('\n');
-        msg += `Te compartimos el resumen de tu estado de cuenta:\nTotal comprado: ${UI.formatCurrency(c.total_purchases)}\nAbonado: ${UI.formatCurrency(c.total_paid)}\nSaldo pendiente: ${UI.formatCurrency(c.pending_balance)}\n\nDetalle de fechas pendientes:\n${datesText}`;
-      } else {
-        msg += `Tu cuenta se encuentra al día (${c.total_orders} compras por ${UI.formatCurrency(c.total_purchases)}). ¡Gracias por tu preferencia!`;
-      }
-      whatsappDebtUrl = `https://wa.me/${cleanPhone}?text=${encodeURIComponent(msg)}`;
-    }
+    const assocBoxHtml = isAssoc ? `
+      <div style="background:#eff6ff; border:1px solid #bfdbfe; border-radius:var(--radius-md); padding:12px 14px; margin-bottom:14px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+          <div style="font-weight:700; font-size:13px; color:#1e40af; display:flex; align-items:center; gap:6px;">
+            <i class="ti ti-building-bank"></i> Liquidación de Retribución — ${c.association_name || 'Asociación'} (${effPct}%)
+          </div>
+          <button class="btn btn-secondary btn-sm" style="min-height:28px; padding:2px 10px; font-size:11px;" onclick="openEditCustomerModal(${c.id})">
+            <i class="ti ti-edit"></i> Cambiar %
+          </button>
+        </div>
+        <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap:8px; font-size:12px;">
+          <div style="background:#fff; border:1px solid #dbeafe; border-radius:var(--radius-sm); padding:8px 10px;">
+            <div style="color:#64748b; font-size:10px; text-transform:uppercase; font-weight:700;">Ventas por Asociación</div>
+            <div style="font-size:15px; font-weight:800; color:#0f172a;">${UI.formatCurrency(c.total_purchases)}</div>
+          </div>
+          <div style="background:#fff; border:1px solid #dbeafe; border-radius:var(--radius-sm); padding:8px 10px;">
+            <div style="color:#1d4ed8; font-size:10px; text-transform:uppercase; font-weight:700;">Retribución Asociación (${effPct}%)</div>
+            <div style="font-size:15px; font-weight:800; color:#1d4ed8;">${UI.formatCurrency(c.association_commission_amount || 0)}</div>
+          </div>
+          <div style="background:#fff; border:1px solid #dbeafe; border-radius:var(--radius-sm); padding:8px 10px;">
+            <div style="color:#065f46; font-size:10px; text-transform:uppercase; font-weight:700;">Neto Panadería</div>
+            <div style="font-size:15px; font-weight:800; color:#059669;">${UI.formatCurrency(c.net_bakery_amount || 0)}</div>
+          </div>
+        </div>
+      </div>
+    ` : '';
 
     const unpaidBannerHtml = unpaidDates.length > 0 ? `
       <div style="background:#fef2f2; border:1px solid #fecaca; border-radius:var(--radius-md); padding:12px 14px; margin-bottom:14px;">
@@ -1142,6 +1254,7 @@ function renderCustomerStatusReport(data) {
           </td>
           <td style="padding:10px 8px; text-align:right; font-weight:700; color:var(--cream-900);">
             ${UI.formatCurrency(o.total_amount)}
+            ${isAssoc && !isCanceled ? `<div style="font-size:10px; color:#1d4ed8;">Asoc: ${UI.formatCurrency(o.order_commission || 0)}</div>` : ''}
           </td>
           <td style="padding:10px 8px; text-align:right;">
             <div style="font-weight:700; color:#059669;">${UI.formatCurrency(o.total_paid)}</div>
@@ -1211,23 +1324,23 @@ function renderCustomerStatusReport(data) {
         <div>
           <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
             <span style="font-size:17px; font-weight:800; color:var(--primary-950);">${c.name}</span>
+            ${getClientTypeBadgeHtml(c)}
             ${c.pending_balance > 0.01
               ? `<span class="badge badge-danger">Debe: ${UI.formatCurrency(c.pending_balance)}</span>`
               : '<span class="badge badge-success">Al Día</span>'}
           </div>
           <div style="font-size:12px; color:var(--cream-600); margin-top:4px;">
-            ${c.phone || 'Sin teléfono'} ${c.email ? '• ' + c.email : ''} ${c.address ? '• ' + c.address : ''}
+            ${c.phone || 'Sin teléfono'} ${c.email ? '• ' + c.email : '• Sin correo'} ${c.address ? '• ' + c.address : ''}
           </div>
         </div>
         <div style="display:flex; gap:6px; flex-wrap:wrap;">
-          ${whatsappDebtUrl ? `
-            <a href="${whatsappDebtUrl}" target="_blank" class="btn btn-secondary btn-sm" style="color:#059669;">
-              <i class="ti ti-brand-whatsapp"></i> Enviar Estado WhatsApp
-            </a>` : ''}
+          <button class="btn btn-primary btn-sm" onclick="openCurrentStatementModal()">
+            <i class="ti ti-file-type-pdf"></i> Estado de Cuenta / PDF / Enviar
+          </button>
           <button class="btn btn-secondary btn-sm" onclick="viewCustomerOrders(${c.id})">
             <i class="ti ti-clipboard-list"></i> Ver en Pedidos
           </button>
-          <button class="btn btn-primary btn-sm" onclick="openNewOrderWithCustomer(${c.id})">
+          <button class="btn btn-secondary btn-sm" onclick="openNewOrderWithCustomer(${c.id})">
             <i class="ti ti-plus"></i> Nuevo Pedido
           </button>
         </div>
@@ -1257,6 +1370,7 @@ function renderCustomerStatusReport(data) {
         </div>
       </div>
 
+      ${assocBoxHtml}
       ${unpaidBannerHtml}
 
       <!-- Tabla de Compras por Fecha -->
@@ -1292,9 +1406,29 @@ function renderCustomerStatusReport(data) {
   // CASO B: RESUMEN GENERAL DE TODOS LOS CLIENTES
   const summary = data.summary || {};
   const list = data.customers || [];
+  const hasAssocSales = (summary.total_association_sales || 0) > 0 || (summary.association_customers_count || 0) > 0;
+
+  const assocSummaryCardHtml = hasAssocSales ? `
+    <div style="background:#eff6ff; border:1px solid #bfdbfe; border-radius:var(--radius-md); padding:12px 14px; margin-bottom:14px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+      <div>
+        <div style="font-weight:700; font-size:13px; color:#1e40af; display:flex; align-items:center; gap:6px;">
+          <i class="ti ti-building-bank"></i> Resumen de Retribución a Asociación (${summary.association_customers_count || 0} cliente(s))
+        </div>
+        <div style="font-size:12px; color:#1e3a8a; margin-top:4px;">
+          Ventas por Asociación: <strong>${UI.formatCurrency(summary.total_association_sales || 0)}</strong> •
+          Retribución a pagar a Asociación: <strong style="color:#1d4ed8; font-size:14px;">${UI.formatCurrency(summary.total_association_commission || 0)}</strong> •
+          Neto Panadería: <strong style="color:#059669;">${UI.formatCurrency((summary.total_association_sales || 0) - (summary.total_association_commission || 0))}</strong>
+        </div>
+      </div>
+      <button class="btn btn-secondary btn-sm" onclick="openAssociationPctQuickConfig()" style="min-height:32px; font-size:12px;">
+        <i class="ti ti-percentage"></i> % Defecto: ${summary.default_association_commission_pct || getDefaultAssociationPct()}%
+      </button>
+    </div>
+  ` : '';
 
   const rowsHtml = list.length > 0 ? list.map(c => {
     const unpaid = c.unpaid_dates || [];
+    const isAssoc = c.client_type === 'ASOCIACION';
     const datesHtml = unpaid.length > 0
       ? `<div style="display:flex; flex-wrap:wrap; gap:4px;">
           ${unpaid.slice(0, 4).map(u => `<span class="badge badge-danger" style="font-size:10px; text-transform:none;">📅 ${UI.formatDate(u.delivery_date)} (${UI.formatCurrency(u.balance)})</span>`).join('')}
@@ -1307,14 +1441,18 @@ function renderCustomerStatusReport(data) {
     return `
       <tr style="border-bottom:1px solid var(--cream-100); transition:background 0.15s;" onmouseover="this.style.background='var(--cream-50)'" onmouseout="this.style.background='transparent'">
         <td style="padding:10px 8px;">
-          <div style="font-weight:700; color:var(--cream-900);">${c.name}</div>
-          <div style="font-size:11px; color:var(--cream-500);">${c.phone || 'Sin teléfono'}</div>
+          <div style="font-weight:700; color:var(--cream-900); display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+            <span>${c.name}</span>
+            ${getClientTypeBadgeHtml(c)}
+          </div>
+          <div style="font-size:11px; color:var(--cream-500); margin-top:2px;">${c.phone || 'Sin teléfono'}${c.email ? ' • ' + c.email : ''}</div>
         </td>
         <td style="padding:10px 8px; text-align:center;">
           <span class="badge badge-mint" style="font-size:11px;">${c.total_orders} compra(s)</span>
         </td>
         <td style="padding:10px 8px; text-align:right; font-weight:700; color:var(--cream-900);">
           ${UI.formatCurrency(c.total_purchases)}
+          ${isAssoc && (c.association_commission_amount || 0) > 0 ? `<div style="font-size:10px; color:#1d4ed8;">Retrib. (${c.effective_commission_pct}%): ${UI.formatCurrency(c.association_commission_amount)}</div>` : ''}
         </td>
         <td style="padding:10px 8px; text-align:right; font-weight:700; color:#059669;">
           ${UI.formatCurrency(c.total_paid)}
@@ -1324,11 +1462,14 @@ function renderCustomerStatusReport(data) {
             ? `<strong style="color:#dc2626;">${UI.formatCurrency(c.pending_balance)}</strong>`
             : '<span class="badge badge-success">Al Día</span>'}
         </td>
-        <td style="padding:10px 8px; max-width:240px;">
+        <td style="padding:10px 8px; max-width:220px;">
           ${datesHtml}
         </td>
         <td style="padding:10px 8px; text-align:center; white-space:nowrap;">
-          <button class="btn btn-primary btn-sm" style="min-height:32px; padding:4px 10px; font-size:12px;" onclick="selectCustomerInStatus(${c.id})">
+          <button class="btn btn-secondary btn-sm" style="min-height:32px; padding:4px 8px; font-size:11px;" title="Generar Estado de Cuenta PDF y enviar" onclick="openCustomerStatementById(${c.id}, true)">
+            <i class="ti ti-file-type-pdf"></i> PDF
+          </button>
+          <button class="btn btn-primary btn-sm" style="min-height:32px; padding:4px 10px; font-size:11px;" onclick="selectCustomerInStatus(${c.id})">
             <i class="ti ti-eye"></i> Detalle
           </button>
         </td>
@@ -1366,24 +1507,31 @@ function renderCustomerStatusReport(data) {
       </div>
     </div>
 
+    ${assocSummaryCardHtml}
+
     <div style="background:#fff; border-radius:var(--radius-md); padding:14px; border:1px solid var(--cream-200);">
       <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
-        <h4 style="font-size:14px; font-weight:700; color:var(--cream-800); margin:0; display:flex; align-items:center; gap:6px;">
-          <i class="ti ti-users-group" style="color:var(--primary-600);"></i> Estatus General por Cliente
-        </h4>
-        <span style="font-size:11px; color:var(--cream-600);">Haz clic en "Detalle" para ver las fechas exactas de compras y abonos</span>
+        <div>
+          <h4 style="font-size:14px; font-weight:700; color:var(--cream-800); margin:0; display:flex; align-items:center; gap:6px;">
+            <i class="ti ti-users-group" style="color:var(--primary-600);"></i> Estatus General por Cliente
+          </h4>
+          <span style="font-size:11px; color:var(--cream-600);">Usa "PDF" o "Detalle" para generar y enviar el estado de cuenta de cada cliente</span>
+        </div>
+        <button class="btn btn-primary btn-sm" onclick="openCurrentStatementModal()">
+          <i class="ti ti-file-type-pdf"></i> Exportar Resumen PDF
+        </button>
       </div>
       <div style="overflow-x:auto;">
-        <table style="width:100%; border-collapse:collapse; min-width:680px; font-size:13px;">
+        <table style="width:100%; border-collapse:collapse; min-width:720px; font-size:13px;">
           <thead>
             <tr style="border-bottom:2px solid var(--cream-200); background:var(--cream-50); color:var(--cream-800); text-transform:uppercase; font-size:10px; letter-spacing:0.5px;">
-              <th style="padding:8px; text-align:left;">Cliente</th>
+              <th style="padding:8px; text-align:left;">Cliente / Clasificación</th>
               <th style="padding:8px; text-align:center;">Compras</th>
               <th style="padding:8px; text-align:right;">Total Comprado</th>
               <th style="padding:8px; text-align:right;">Pagado / Abonado</th>
               <th style="padding:8px; text-align:right;">Debe (Saldo)</th>
               <th style="padding:8px; text-align:left;">Fechas Pendientes / Compras</th>
-              <th style="padding:8px; text-align:center;">Ver</th>
+              <th style="padding:8px; text-align:center;">Acciones</th>
             </tr>
           </thead>
           <tbody>
@@ -1401,30 +1549,676 @@ function selectCustomerInStatus(customerId) {
   loadCustomerStatusReport();
 }
 
+// ==================== GENERACIÓN DE ESTADO DE CUENTA PDF, CORREO Y WHATSAPP ====================
+async function openCustomerStatementById(customerId, useActivePeriod = false) {
+  try {
+    const params = useActivePeriod ? { ...activeCustomerStatusOptions, customer_id: customerId } : { period: 'all', customer_id: customerId };
+    const data = await API.getCustomerStatus(params);
+    const periodLabel = useActivePeriod ? getActiveCustomerStatusPeriodLabel() : 'Histórico Total';
+    if (!data || !data.selected_customer) {
+      UI.showToast('No se encontró información del cliente.', 'error');
+      return;
+    }
+    openStatementModalWithContext({
+      mode: 'customer',
+      customer: data.selected_customer,
+      orders: data.orders || [],
+      payments: data.payments || [],
+      periodLabel
+    });
+  } catch (err) {
+    UI.showToast('Error generando estado de cuenta: ' + err.message, 'error');
+  }
+}
+
+function openCurrentStatementModal() {
+  if (!currentCustomerStatusData) {
+    UI.showToast('Carga primero el reporte de estatus.', 'warning');
+    return;
+  }
+  const periodLabel = getActiveCustomerStatusPeriodLabel();
+  if (currentCustomerStatusData.selected_customer) {
+    openStatementModalWithContext({
+      mode: 'customer',
+      customer: currentCustomerStatusData.selected_customer,
+      orders: currentCustomerStatusData.orders || [],
+      payments: currentCustomerStatusData.payments || [],
+      periodLabel
+    });
+  } else {
+    const typeFilter = document.getElementById('cust-status-type-filter')?.value || 'all';
+    openStatementModalWithContext({
+      mode: 'summary',
+      summary: currentCustomerStatusData.summary || {},
+      customers: currentCustomerStatusData.customers || [],
+      typeFilter,
+      periodLabel
+    });
+  }
+}
+
+function openStatementModalWithContext(ctx) {
+  activeStatementContext = ctx;
+  const titleEl = document.getElementById('modal-statement-title');
+  if (titleEl) {
+    titleEl.innerHTML = ctx.mode === 'customer'
+      ? `<i class="ti ti-file-type-pdf"></i> Estado de Cuenta — ${ctx.customer.name}`
+      : `<i class="ti ti-file-type-pdf"></i> Resumen de Cuentas & Asociación`;
+  }
+
+  renderStatementDocument(ctx);
+
+  const recInfo = document.getElementById('statement-recipient-info');
+  if (recInfo) {
+    if (ctx.mode === 'customer') {
+      const c = ctx.customer;
+      recInfo.innerHTML = `
+        <span><strong>Destinatario:</strong> ${c.name}</span>
+        <span>📧 ${c.email ? `<strong>${c.email}</strong>` : '<span style="color:#b45309;">Sin correo registrado (se pedirá al enviar)</span>'}</span>
+        <span>📱 ${c.phone ? `<strong>${c.phone}</strong>` : '<span style="color:#b45309;">Sin teléfono registrado (se pedirá al enviar)</span>'}</span>
+      `;
+    } else {
+      recInfo.innerHTML = `
+        <span><strong>Reporte General:</strong> ${ctx.customers.length} cliente(s) • Período: <strong>${ctx.periodLabel}</strong></span>
+        <span>Puedes descargar el PDF o enviarlo por correo/WhatsApp ingresando el destinatario.</span>
+      `;
+    }
+  }
+
+  UI.openModal('modal-statement');
+}
+
+function renderStatementDocument(ctx) {
+  const el = document.getElementById('statement-document-content');
+  if (!el) return;
+
+  const s = AppState.settings || {};
+  let bName = s.bakery_name || 'Dulce Menta';
+  let bSub = s.bakery_subtitle || 'Panadería & Repostería Artesanal';
+  if (!s.bakery_subtitle && bName.includes('—')) {
+    const parts = bName.split('—');
+    bName = parts[0].trim();
+    bSub = parts[1].trim();
+  }
+  const bPhone = s.phone || '+506 8888-1234';
+  const bAddress = s.address || '';
+  const bFooter = s.receipt_footer || '¡Gracias por endulzar tu día con nosotros!';
+  const issuedDate = UI.formatDate(new Date().toISOString().split('T')[0]);
+
+  if (ctx.mode === 'customer') {
+    const c = ctx.customer;
+    const orders = ctx.orders || [];
+    const payments = ctx.payments || [];
+    const unpaid = c.unpaid_dates || [];
+    const isAssoc = c.client_type === 'ASOCIACION';
+    const effPct = c.effective_commission_pct || 0;
+
+    const assocBlock = isAssoc ? `
+      <div style="background:#eff6ff; border:1px solid #bfdbfe; border-radius:6px; padding:10px 12px; margin-bottom:14px;">
+        <div style="font-size:11px; font-weight:800; color:#1e40af; text-transform:uppercase; margin-bottom:6px;">
+          Retribución de Venta por Asociación — ${c.association_name || 'Asociación'} (${effPct}%)
+        </div>
+        <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:8px; font-size:12px;">
+          <div><span style="color:#475569; font-size:10px; display:block;">Ventas del Período</span><strong>${UI.formatCurrency(c.total_purchases)}</strong></div>
+          <div><span style="color:#1d4ed8; font-size:10px; display:block;">Retribución (${effPct}%)</span><strong style="color:#1d4ed8;">${UI.formatCurrency(c.association_commission_amount || 0)}</strong></div>
+          <div><span style="color:#065f46; font-size:10px; display:block;">Neto Panadería</span><strong style="color:#059669;">${UI.formatCurrency(c.net_bakery_amount || 0)}</strong></div>
+        </div>
+      </div>
+    ` : '';
+
+    const unpaidBlock = unpaid.length > 0 ? `
+      <div style="background:#fef2f2; border:1px solid #fecaca; border-radius:6px; padding:10px 12px; margin-bottom:14px;">
+        <div style="font-size:11px; font-weight:800; color:#991b1b; text-transform:uppercase; margin-bottom:6px;">
+          Fechas con Saldo Pendiente (${unpaid.length})
+        </div>
+        ${unpaid.map(u => `
+          <div style="display:flex; justify-content:space-between; font-size:12px; padding:3px 0; border-bottom:1px dashed #fecaca;">
+            <span><strong>${UI.formatDate(u.delivery_date)}</strong> — #${u.order_number} (Total: ${UI.formatCurrency(u.total_amount)} | Abonado: ${UI.formatCurrency(u.total_paid)})</span>
+            <strong style="color:#dc2626;">Debe: ${UI.formatCurrency(u.balance)}</strong>
+          </div>
+        `).join('')}
+      </div>
+    ` : '';
+
+    const ordersTableRows = orders.length > 0 ? orders.map(o => {
+      const balance = Math.max(0, Math.round(((parseFloat(o.total_amount) || 0) - (parseFloat(o.total_paid) || 0)) * 100) / 100);
+      const isCanceled = o.status === 'CANCELADO';
+      const itemsStr = (o.items || []).map(it => `${it.quantity}x ${it.product_name}`).join(', ') || 'Pedido';
+      return `
+        <tr style="border-bottom:1px solid #e2e8f0; ${isCanceled ? 'color:#94a3b8; text-decoration:line-through;' : ''}">
+          <td style="padding:7px 6px; white-space:nowrap;"><strong>${UI.formatDate(o.delivery_date)}</strong><div style="font-size:10px; color:#64748b;">#${o.order_number}</div></td>
+          <td style="padding:7px 6px; font-size:11px;">${itemsStr}</td>
+          <td style="padding:7px 6px; text-align:right; font-weight:600;">${UI.formatCurrency(o.total_amount)}</td>
+          <td style="padding:7px 6px; text-align:right; color:#059669; font-weight:600;">${UI.formatCurrency(o.total_paid)}</td>
+          <td style="padding:7px 6px; text-align:right; font-weight:700; color:${!isCanceled && balance > 0.01 ? '#dc2626' : '#059669'};">${isCanceled ? 'Cancelado' : UI.formatCurrency(balance)}</td>
+          ${isAssoc ? `<td style="padding:7px 6px; text-align:right; color:#1d4ed8; font-size:11px;">${isCanceled ? '—' : UI.formatCurrency(o.order_commission || 0)}</td>` : ''}
+        </tr>
+      `;
+    }).join('') : `<tr><td colspan="${isAssoc ? 6 : 5}" style="padding:14px; text-align:center; color:#64748b;">Sin compras en este período.</td></tr>`;
+
+    const paysBlock = payments.length > 0 ? `
+      <div style="margin-top:14px;">
+        <div style="font-size:12px; font-weight:800; color:#0f172a; text-transform:uppercase; margin-bottom:6px; border-bottom:1px solid #cbd5e1; padding-bottom:4px;">
+          Detalle de Pagos y Abonos Recibidos
+        </div>
+        <table style="width:100%; border-collapse:collapse; font-size:11px;">
+          <thead>
+            <tr style="background:#f8fafc; border-bottom:1px solid #cbd5e1; color:#475569;">
+              <th style="padding:6px; text-align:left;">Fecha Pago</th>
+              <th style="padding:6px; text-align:left;">Pedido</th>
+              <th style="padding:6px; text-align:left;">Método / Ref.</th>
+              <th style="padding:6px; text-align:right;">Monto</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${payments.map(p => `
+              <tr style="border-bottom:1px solid #f1f5f9;">
+                <td style="padding:5px 6px;">${UI.formatDate((p.payment_date || '').split(' ')[0])}</td>
+                <td style="padding:5px 6px;">#${p.order_number} (${UI.formatDate(p.delivery_date)})</td>
+                <td style="padding:5px 6px;">${p.payment_method || 'EFECTIVO'}${p.reference ? ' • ' + p.reference : ''}</td>
+                <td style="padding:5px 6px; text-align:right; font-weight:700; color:#059669;">${UI.formatCurrency(p.amount)}</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+    ` : '';
+
+    el.innerHTML = `
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; border-bottom:2px solid #0d9488; padding-bottom:12px; margin-bottom:14px;">
+        <div>
+          <div style="font-size:20px; font-weight:800; color:#0f766e;">${bName.toUpperCase()}</div>
+          <div style="font-size:12px; color:#475569;">${bSub}</div>
+          <div style="font-size:11px; color:#64748b; margin-top:2px;">Tel: ${bPhone}${bAddress ? ' • ' + bAddress : ''}</div>
+        </div>
+        <div style="text-align:right;">
+          <div style="font-size:14px; font-weight:800; color:#0f172a; letter-spacing:0.5px;">ESTADO DE CUENTA</div>
+          <div style="font-size:11px; color:#475569; margin-top:2px;"><strong>Período:</strong> ${ctx.periodLabel}</div>
+          <div style="font-size:11px; color:#64748b;"><strong>Emitido:</strong> ${issuedDate}</div>
+        </div>
+      </div>
+
+      <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:10px 12px; margin-bottom:14px; display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px; font-size:12px;">
+        <div>
+          <div style="font-size:10px; color:#64748b; text-transform:uppercase; font-weight:700;">Cliente</div>
+          <div style="font-size:15px; font-weight:800; color:#0f172a;">${c.name}</div>
+          <div style="font-size:11px; color:#475569;">${c.phone || 'Sin teléfono'}${c.email ? ' • ' + c.email : ''}${c.address ? ' • ' + c.address : ''}</div>
+        </div>
+        <div style="text-align:right;">
+          <div style="font-size:10px; color:#64748b; text-transform:uppercase; font-weight:700;">Clasificación</div>
+          <div style="font-size:12px; font-weight:700; color:${isAssoc ? '#1d4ed8' : '#334155'};">
+            ${isAssoc ? `Asociación: ${c.association_name || 'Asociación'} (${effPct}%)` : 'Venta Directa'}
+          </div>
+          <div style="font-size:11px; font-weight:700; color:${c.pending_balance > 0.01 ? '#dc2626' : '#059669'}; margin-top:2px;">
+            ${c.pending_balance > 0.01 ? 'CON SALDO PENDIENTE' : 'CUENTA AL DÍA'}
+          </div>
+        </div>
+      </div>
+
+      <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap:8px; margin-bottom:14px; text-align:center;">
+        <div style="border:1px solid #e2e8f0; border-radius:6px; padding:8px;">
+          <div style="font-size:10px; color:#64748b; text-transform:uppercase; font-weight:700;">Compras</div>
+          <div style="font-size:16px; font-weight:800; color:#0f172a;">${c.total_orders}</div>
+        </div>
+        <div style="border:1px solid #e2e8f0; border-radius:6px; padding:8px;">
+          <div style="font-size:10px; color:#64748b; text-transform:uppercase; font-weight:700;">Total Comprado</div>
+          <div style="font-size:16px; font-weight:800; color:#0f172a;">${UI.formatCurrency(c.total_purchases)}</div>
+        </div>
+        <div style="border:1px solid #a7f3d0; background:#ecfdf5; border-radius:6px; padding:8px;">
+          <div style="font-size:10px; color:#065f46; text-transform:uppercase; font-weight:700;">Pagado / Abonado</div>
+          <div style="font-size:16px; font-weight:800; color:#059669;">${UI.formatCurrency(c.total_paid)}</div>
+        </div>
+        <div style="border:1px solid ${c.pending_balance > 0.01 ? '#fecaca' : '#a7f3d0'}; background:${c.pending_balance > 0.01 ? '#fef2f2' : '#ecfdf5'}; border-radius:6px; padding:8px;">
+          <div style="font-size:10px; color:${c.pending_balance > 0.01 ? '#991b1b' : '#065f46'}; text-transform:uppercase; font-weight:700;">Saldo Pendiente</div>
+          <div style="font-size:16px; font-weight:800; color:${c.pending_balance > 0.01 ? '#dc2626' : '#059669'};">${UI.formatCurrency(c.pending_balance)}</div>
+        </div>
+      </div>
+
+      ${assocBlock}
+      ${unpaidBlock}
+
+      <div style="font-size:12px; font-weight:800; color:#0f172a; text-transform:uppercase; margin-bottom:6px; border-bottom:1px solid #cbd5e1; padding-bottom:4px;">
+        Detalle de Compras por Fecha
+      </div>
+      <table style="width:100%; border-collapse:collapse; font-size:11px;">
+        <thead>
+          <tr style="background:#f8fafc; border-bottom:2px solid #cbd5e1; color:#334155;">
+            <th style="padding:7px 6px; text-align:left;">Fecha / Pedido</th>
+            <th style="padding:7px 6px; text-align:left;">Productos</th>
+            <th style="padding:7px 6px; text-align:right;">Total</th>
+            <th style="padding:7px 6px; text-align:right;">Abonado</th>
+            <th style="padding:7px 6px; text-align:right;">Saldo</th>
+            ${isAssoc ? `<th style="padding:7px 6px; text-align:right;">Retrib. (${effPct}%)</th>` : ''}
+          </tr>
+        </thead>
+        <tbody>
+          ${ordersTableRows}
+        </tbody>
+      </table>
+
+      ${paysBlock}
+
+      <div style="margin-top:18px; padding-top:10px; border-top:1px dashed #cbd5e1; text-align:center; font-size:11px; color:#64748b;">
+        <div>${bFooter}</div>
+        <div style="font-size:10px; margin-top:3px;">Documento generado por ${bName} el ${issuedDate}</div>
+      </div>
+    `;
+    return;
+  }
+
+  // MODO RESUMEN GENERAL / LIQUIDACIÓN DE ASOCIACIÓN
+  const summary = ctx.summary || {};
+  const list = ctx.customers || [];
+  const titleLabel = ctx.typeFilter === 'ASOCIACION'
+    ? 'LIQUIDACIÓN & ESTADO DE CUENTAS — ASOCIACIÓN'
+    : (ctx.typeFilter === 'VENTA_DIRECTA' ? 'RESUMEN DE CUENTAS — VENTA DIRECTA' : 'RESUMEN GENERAL DE ESTADOS DE CUENTA');
+
+  el.innerHTML = `
+    <div style="display:flex; justify-content:space-between; align-items:flex-start; border-bottom:2px solid #0d9488; padding-bottom:12px; margin-bottom:14px;">
+      <div>
+        <div style="font-size:20px; font-weight:800; color:#0f766e;">${bName.toUpperCase()}</div>
+        <div style="font-size:12px; color:#475569;">${bSub}</div>
+        <div style="font-size:11px; color:#64748b; margin-top:2px;">Tel: ${bPhone}${bAddress ? ' • ' + bAddress : ''}</div>
+      </div>
+      <div style="text-align:right;">
+        <div style="font-size:13px; font-weight:800; color:#0f172a;">${titleLabel}</div>
+        <div style="font-size:11px; color:#475569; margin-top:2px;"><strong>Período:</strong> ${ctx.periodLabel}</div>
+        <div style="font-size:11px; color:#64748b;"><strong>Emitido:</strong> ${issuedDate}</div>
+      </div>
+    </div>
+
+    <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap:8px; margin-bottom:14px; text-align:center;">
+      <div style="border:1px solid #e2e8f0; border-radius:6px; padding:8px;">
+        <div style="font-size:10px; color:#64748b; text-transform:uppercase; font-weight:700;">Compras</div>
+        <div style="font-size:16px; font-weight:800;">${summary.total_orders || 0}</div>
+      </div>
+      <div style="border:1px solid #e2e8f0; border-radius:6px; padding:8px;">
+        <div style="font-size:10px; color:#64748b; text-transform:uppercase; font-weight:700;">Total Comprado</div>
+        <div style="font-size:16px; font-weight:800;">${UI.formatCurrency(summary.total_purchases || 0)}</div>
+      </div>
+      <div style="border:1px solid #a7f3d0; background:#ecfdf5; border-radius:6px; padding:8px;">
+        <div style="font-size:10px; color:#065f46; text-transform:uppercase; font-weight:700;">Total Abonado</div>
+        <div style="font-size:16px; font-weight:800; color:#059669;">${UI.formatCurrency(summary.total_paid || 0)}</div>
+      </div>
+      <div style="border:1px solid #fecaca; background:#fef2f2; border-radius:6px; padding:8px;">
+        <div style="font-size:10px; color:#991b1b; text-transform:uppercase; font-weight:700;">Saldo Pendiente</div>
+        <div style="font-size:16px; font-weight:800; color:#dc2626;">${UI.formatCurrency(summary.pending_balance || 0)}</div>
+      </div>
+    </div>
+
+    ${(summary.total_association_sales || 0) > 0 ? `
+      <div style="background:#eff6ff; border:1px solid #bfdbfe; border-radius:6px; padding:10px 12px; margin-bottom:14px; display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px; font-size:12px;">
+        <div><strong style="color:#1e40af;">Ventas por Asociación:</strong> ${UI.formatCurrency(summary.total_association_sales || 0)}</div>
+        <div><strong style="color:#1d4ed8;">Total Retribución a Asociación:</strong> ${UI.formatCurrency(summary.total_association_commission || 0)}</div>
+        <div><strong style="color:#059669;">Neto Panadería:</strong> ${UI.formatCurrency((summary.total_association_sales || 0) - (summary.total_association_commission || 0))}</div>
+      </div>
+    ` : ''}
+
+    <table style="width:100%; border-collapse:collapse; font-size:11px;">
+      <thead>
+        <tr style="background:#f8fafc; border-bottom:2px solid #cbd5e1; color:#334155;">
+          <th style="padding:7px 6px; text-align:left;">Cliente</th>
+          <th style="padding:7px 6px; text-align:left;">Clasificación</th>
+          <th style="padding:7px 6px; text-align:center;">Compras</th>
+          <th style="padding:7px 6px; text-align:right;">Total</th>
+          <th style="padding:7px 6px; text-align:right;">Abonado</th>
+          <th style="padding:7px 6px; text-align:right;">Saldo</th>
+          <th style="padding:7px 6px; text-align:right;">Retrib. Asoc.</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${list.map(c => `
+          <tr style="border-bottom:1px solid #e2e8f0;">
+            <td style="padding:6px;"><strong>${c.name}</strong></td>
+            <td style="padding:6px;">${c.client_type === 'ASOCIACION' ? `${c.association_name || 'Asociación'} (${c.effective_commission_pct}%)` : 'Venta Directa'}</td>
+            <td style="padding:6px; text-align:center;">${c.total_orders}</td>
+            <td style="padding:6px; text-align:right; font-weight:600;">${UI.formatCurrency(c.total_purchases)}</td>
+            <td style="padding:6px; text-align:right; color:#059669;">${UI.formatCurrency(c.total_paid)}</td>
+            <td style="padding:6px; text-align:right; font-weight:700; color:${c.pending_balance > 0.01 ? '#dc2626' : '#059669'};">${UI.formatCurrency(c.pending_balance)}</td>
+            <td style="padding:6px; text-align:right; color:#1d4ed8;">${c.association_commission_amount > 0 ? UI.formatCurrency(c.association_commission_amount) : '—'}</td>
+          </tr>
+        `).join('')}
+      </tbody>
+    </table>
+
+    <div style="margin-top:18px; padding-top:10px; border-top:1px dashed #cbd5e1; text-align:center; font-size:11px; color:#64748b;">
+      <div>${bFooter}</div>
+      <div style="font-size:10px; margin-top:3px;">Documento generado por ${bName} el ${issuedDate}</div>
+    </div>
+  `;
+}
+
+function buildStatementPlainText(ctx) {
+  const s = AppState.settings || {};
+  let bName = s.bakery_name || 'Dulce Menta';
+  if (bName.includes('—')) bName = bName.split('—')[0].trim();
+  const bFooter = s.receipt_footer || '¡Gracias por endulzar tu día con nosotros!';
+
+  if (ctx.mode === 'customer') {
+    const c = ctx.customer;
+    const isAssoc = c.client_type === 'ASOCIACION';
+    const unpaid = c.unpaid_dates || [];
+    const orders = ctx.orders || [];
+
+    const unpaidLines = unpaid.length > 0
+      ? `\nFECHAS CON SALDO PENDIENTE:\n` + unpaid.map(u => `  • ${UI.formatDate(u.delivery_date)} (#${u.order_number}): Total ${UI.formatCurrency(u.total_amount)} | Abonado ${UI.formatCurrency(u.total_paid)} | Debe ${UI.formatCurrency(u.balance)}`).join('\n')
+      : `\nEstado: Cuenta al día (sin saldos pendientes).`;
+
+    const ordersLines = orders.length > 0
+      ? `\nDETALLE DE COMPRAS (${orders.length}):\n` + orders.map(o => {
+          const itemsStr = (o.items || []).map(it => `${it.quantity}x ${it.product_name}`).join(', ');
+          const bal = Math.max(0, Math.round(((parseFloat(o.total_amount) || 0) - (parseFloat(o.total_paid) || 0)) * 100) / 100);
+          return `  • ${UI.formatDate(o.delivery_date)} (#${o.order_number}): ${itemsStr} — Total: ${UI.formatCurrency(o.total_amount)} | Abonado: ${UI.formatCurrency(o.total_paid)} | Saldo: ${UI.formatCurrency(bal)}`;
+        }).join('\n')
+      : '';
+
+    const assocLines = isAssoc
+      ? `\nClasificación: Asociación (${c.association_name || 'Asociación'} — ${c.effective_commission_pct}%)\nRetribución Asociación: ${UI.formatCurrency(c.association_commission_amount || 0)}\nNeto Panadería: ${UI.formatCurrency(c.net_bakery_amount || 0)}`
+      : `\nClasificación: Venta Directa`;
+
+    return `ESTADO DE CUENTA — ${bName.toUpperCase()}
+Período: ${ctx.periodLabel}
+Cliente: ${c.name}${assocLines}
+--------------------------------------------------
+Compras realizadas: ${c.total_orders}
+Total comprado: ${UI.formatCurrency(c.total_purchases)}
+Pagado / Abonado: ${UI.formatCurrency(c.total_paid)}
+SALDO PENDIENTE: ${UI.formatCurrency(c.pending_balance)}
+--------------------------------------------------${unpaidLines}${ordersLines}
+
+${bFooter}`;
+  }
+
+  const sum = ctx.summary || {};
+  return `RESUMEN DE ESTADOS DE CUENTA — ${bName.toUpperCase()}
+Período: ${ctx.periodLabel}
+Clientes incluidos: ${(ctx.customers || []).length}
+Total compras: ${sum.total_orders || 0}
+Total comprado: ${UI.formatCurrency(sum.total_purchases || 0)}
+Total abonado: ${UI.formatCurrency(sum.total_paid || 0)}
+Saldo pendiente total: ${UI.formatCurrency(sum.pending_balance || 0)}${(sum.total_association_commission || 0) > 0 ? `\nVentas por Asociación: ${UI.formatCurrency(sum.total_association_sales || 0)}\nRetribución a Asociación: ${UI.formatCurrency(sum.total_association_commission || 0)}` : ''}
+
+${bFooter}`;
+}
+
+async function generateStatementPDF() {
+  const ctx = activeStatementContext;
+  const contentEl = document.getElementById('statement-document-content');
+  if (!ctx || !contentEl) return null;
+  if (typeof html2canvas === 'undefined' || !window.jspdf || !window.jspdf.jsPDF) {
+    return null;
+  }
+
+  const canvas = await html2canvas(contentEl, {
+    scale: 2,
+    backgroundColor: '#ffffff',
+    useCORS: true,
+    logging: false
+  });
+
+  const { jsPDF } = window.jspdf;
+  const pdf = new jsPDF('p', 'mm', 'letter');
+  const pageWidth = pdf.internal.pageSize.getWidth();
+  const pageHeight = pdf.internal.pageSize.getHeight();
+  const margin = 10;
+  const usableWidth = pageWidth - margin * 2;
+  const usableHeight = pageHeight - margin * 2;
+
+  const imgWidth = usableWidth;
+  const imgHeight = (canvas.height * imgWidth) / canvas.width;
+  const imgData = canvas.toDataURL('image/png');
+
+  let heightLeft = imgHeight;
+  let position = margin;
+
+  pdf.addImage(imgData, 'PNG', margin, position, imgWidth, imgHeight);
+  heightLeft -= usableHeight;
+
+  while (heightLeft > 1) {
+    position = heightLeft - imgHeight + margin;
+    pdf.addPage();
+    pdf.addImage(imgData, 'PNG', margin, position, imgWidth, imgHeight);
+    heightLeft -= usableHeight;
+  }
+
+  const rawName = ctx.mode === 'customer' ? (ctx.customer.name || 'Cliente') : 'Resumen-Cuentas';
+  const safeName = rawName.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9_-]+/g, '-');
+  const todayStr = new Date().toISOString().split('T')[0];
+  const fileName = `Estado-Cuenta-${safeName}-${todayStr}.pdf`;
+  const blob = pdf.output('blob');
+
+  return { pdf, blob, fileName };
+}
+
+async function downloadStatementPDF() {
+  const btn = document.getElementById('btn-download-statement-pdf');
+  const origHtml = btn ? btn.innerHTML : '';
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = '<i class="ti ti-loader ti-spin"></i> Generando PDF...';
+  }
+  try {
+    const result = await generateStatementPDF();
+    if (!result) {
+      UI.showToast('Abriendo vista de impresión para guardar como PDF...', 'info');
+      printStatement();
+      return;
+    }
+    result.pdf.save(result.fileName);
+    UI.showToast(`¡PDF descargado: ${result.fileName}!`, 'success');
+  } catch (err) {
+    console.error('Error generando PDF:', err);
+    UI.showToast('Error al generar PDF: ' + err.message, 'error');
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = origHtml;
+    }
+  }
+}
+
+function printStatement() {
+  const contentEl = document.getElementById('statement-document-content');
+  if (!contentEl) return;
+  const win = window.open('', '_blank', 'width=850,height=900');
+  if (!win) {
+    window.print();
+    return;
+  }
+  win.document.write(`
+    <!DOCTYPE html>
+    <html lang="es">
+    <head>
+      <meta charset="UTF-8">
+      <title>Estado de Cuenta</title>
+      <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600;700;800&display=swap" rel="stylesheet">
+      <style>
+        body { font-family: 'Outfit', sans-serif; margin: 20px; color: #0f172a; background: #fff; }
+        @media print { body { margin: 0; } }
+      </style>
+    </head>
+    <body>${contentEl.innerHTML}</body>
+    </html>
+  `);
+  win.document.close();
+  win.focus();
+  setTimeout(() => { win.print(); }, 350);
+}
+
+async function shareStatementEmail() {
+  const ctx = activeStatementContext;
+  if (!ctx) return;
+
+  const s = AppState.settings || {};
+  let bName = s.bakery_name || 'Dulce Menta';
+  if (bName.includes('—')) bName = bName.split('—')[0].trim();
+
+  let email = ctx.mode === 'customer' ? (ctx.customer.email || '') : '';
+  if (!email) {
+    email = prompt('Introduce el correo electrónico del destinatario para enviar el estado de cuenta:', '') || '';
+    if (!email.trim()) return;
+  }
+
+  const recipientName = ctx.mode === 'customer' ? ctx.customer.name : 'Asociación / Administración';
+  const subject = ctx.mode === 'customer'
+    ? `Estado de Cuenta (${ctx.periodLabel}) — ${ctx.customer.name} — ${bName}`
+    : `Resumen de Cuentas (${ctx.periodLabel}) — ${bName}`;
+  const plainText = buildStatementPlainText(ctx);
+
+  const btn = document.getElementById('btn-share-statement-email');
+  const origHtml = btn ? btn.innerHTML : '';
+
+  // 1. Envío automático por EmailJS si está configurado
+  if (s.emailjs_service_id && s.emailjs_template_id && s.emailjs_public_key && typeof emailjs !== 'undefined') {
+    if (btn) {
+      btn.disabled = true;
+      btn.innerHTML = '<i class="ti ti-loader ti-spin"></i> Enviando...';
+    }
+    try {
+      const c = ctx.mode === 'customer' ? ctx.customer : null;
+      const templateParams = {
+        to_email: email.trim(),
+        email: email.trim(),
+        user_email: email.trim(),
+        recipient: email.trim(),
+        client_email: email.trim(),
+        to_name: recipientName,
+        user_name: recipientName,
+        customer_name: recipientName,
+        order_number: `ESTADO-CUENTA (${ctx.periodLabel})`,
+        delivery_date: ctx.periodLabel,
+        total_amount: UI.formatCurrency(c ? c.total_purchases : (ctx.summary?.total_purchases || 0)),
+        total_paid: UI.formatCurrency(c ? c.total_paid : (ctx.summary?.total_paid || 0)),
+        pending_balance: UI.formatCurrency(c ? c.pending_balance : (ctx.summary?.pending_balance || 0)),
+        bakery_name: bName,
+        footer_message: s.receipt_footer || '',
+        message: plainText
+      };
+      await emailjs.send(
+        s.emailjs_service_id.trim(),
+        s.emailjs_template_id.trim(),
+        templateParams,
+        s.emailjs_public_key.trim()
+      );
+      UI.showToast(`¡Estado de cuenta enviado por correo a ${email}!`, 'success', 5000);
+      return;
+    } catch (err) {
+      console.error('Error EmailJS estado de cuenta:', err);
+      UI.showToast('Error con EmailJS; abriendo cliente de correo...', 'warning');
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.innerHTML = origHtml;
+      }
+    }
+  }
+
+  // 2. Fallback: descargar PDF automáticamente para adjuntar + abrir correo mailto:
+  try {
+    const pdfRes = await generateStatementPDF();
+    if (pdfRes) {
+      pdfRes.pdf.save(pdfRes.fileName);
+      UI.showToast('PDF descargado para adjuntar. Abriendo tu programa de correo...', 'info', 5000);
+    }
+  } catch (e) {}
+
+  window.open(`mailto:${encodeURIComponent(email.trim())}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(plainText)}`, '_blank');
+}
+
+async function shareStatementWhatsApp() {
+  const ctx = activeStatementContext;
+  if (!ctx) return;
+
+  let phone = ctx.mode === 'customer' ? (ctx.customer.phone || '') : '';
+  if (!phone) {
+    phone = prompt('Introduce el número de WhatsApp del destinatario (ej: +506 8888-0000):', '') || '';
+    if (!phone.trim()) return;
+  }
+
+  const cleanPhone = phone.replace(/[^0-9]/g, '');
+  if (!cleanPhone) {
+    UI.showToast('Número de teléfono inválido para WhatsApp.', 'warning');
+    return;
+  }
+
+  const plainText = buildStatementPlainText(ctx);
+  const btn = document.getElementById('btn-share-statement-whatsapp');
+  const origHtml = btn ? btn.innerHTML : '';
+
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = '<i class="ti ti-loader ti-spin"></i> Preparando PDF...';
+  }
+
+  try {
+    const pdfRes = await generateStatementPDF();
+    if (pdfRes) {
+      const pdfFile = new File([pdfRes.blob], pdfRes.fileName, { type: 'application/pdf' });
+      if (navigator.canShare && navigator.canShare({ files: [pdfFile] })) {
+        try {
+          await navigator.share({
+            files: [pdfFile],
+            title: pdfRes.fileName,
+            text: plainText
+          });
+          UI.showToast('¡Estado de cuenta PDF compartido!', 'success');
+          return;
+        } catch (shareErr) {
+          if (shareErr.name === 'AbortError') return;
+        }
+      }
+      // En PC / Escritorio: descargar PDF automáticamente para arrastrar al chat de WhatsApp
+      pdfRes.pdf.save(pdfRes.fileName);
+      UI.showToast(`PDF descargado (${pdfRes.fileName}). Adjúntalo en el chat de WhatsApp que se abrió.`, 'success', 6000);
+    }
+  } catch (e) {
+    console.warn('No se pudo preparar PDF para WhatsApp:', e);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = origHtml;
+    }
+  }
+
+  window.open(`https://wa.me/${cleanPhone}?text=${encodeURIComponent(plainText)}`, '_blank');
+}
+
 function renderCustomersList() {
   const container = document.getElementById('customers-list-container');
-  const search = (document.getElementById('customers-search-input').value || '').toLowerCase();
+  if (!container) return;
+  const search = (document.getElementById('customers-search-input')?.value || '').toLowerCase();
 
-  let list = AppState.customers;
+  let list = AppState.customers || [];
+  if (activeCustomersDirectoryType && activeCustomersDirectoryType !== 'ALL') {
+    list = list.filter(c => (c.client_type || 'VENTA_DIRECTA') === activeCustomersDirectoryType);
+  }
   if (search) {
-    list = list.filter(c => c.name.toLowerCase().includes(search) || (c.phone && c.phone.includes(search)));
+    list = list.filter(c =>
+      (c.name || '').toLowerCase().includes(search) ||
+      (c.phone && c.phone.includes(search)) ||
+      (c.association_name && c.association_name.toLowerCase().includes(search))
+    );
   }
 
   if (list.length === 0) {
-    container.innerHTML = '<div style="text-align:center; padding:30px; color:var(--cream-500);">No hay clientes registrados.</div>';
+    container.innerHTML = '<div style="text-align:center; padding:30px; color:var(--cream-500);">No hay clientes registrados con ese filtro.</div>';
     return;
   }
 
   container.innerHTML = list.map(c => {
     const cleanPhone = c.phone ? c.phone.replace(/[^0-9]/g, '') : '';
     const whatsappLink = cleanPhone ? `https://wa.me/${cleanPhone}` : null;
+    const isAssoc = (c.client_type || 'VENTA_DIRECTA') === 'ASOCIACION';
 
     return `
       <div class="item-card">
         <div class="item-card-top">
           <div>
-            <div class="item-card-title">${c.name}</div>
-            <div class="item-card-meta">${c.phone || 'Sin teléfono'} • ${c.address || 'Sin dirección registrada'}</div>
+            <div class="item-card-title" style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+              <span>${c.name}</span>
+              ${getClientTypeBadgeHtml(c)}
+            </div>
+            <div class="item-card-meta">${c.phone || 'Sin teléfono'} ${c.email ? '• ' + c.email : ''} • ${c.address || 'Sin dirección registrada'}</div>
           </div>
           ${(c.pending_balance || 0) > 0.01
             ? `<span class="badge badge-danger">Debe: ${UI.formatCurrency(c.pending_balance)}</span>` 
@@ -1434,9 +2228,13 @@ function renderCustomersList() {
           <div class="detail-pill">Compras: <strong>${c.total_orders || 0}</strong></div>
           <div class="detail-pill">Total Comprado: <strong>${UI.formatCurrency(c.total_purchases || 0)}</strong></div>
           <div class="detail-pill">Abonado: <strong style="color:#059669;">${UI.formatCurrency(c.total_paid || 0)}</strong></div>
+          ${isAssoc ? `<div class="detail-pill" style="background:#eff6ff; border-color:#bfdbfe;">Retrib. Asoc. (${c.effective_commission_pct || getDefaultAssociationPct()}%): <strong style="color:#1d4ed8;">${UI.formatCurrency(c.association_commission_amount || 0)}</strong></div>` : ''}
         </div>
         ${c.notes ? `<div style="font-size:12px; color:var(--cream-700);">📌 ${c.notes}</div>` : ''}
         <div class="item-card-actions" style="flex-wrap:wrap;">
+          <button class="btn btn-primary btn-sm" onclick="openCustomerStatementById(${c.id}, false)" title="Generar Estado de Cuenta en PDF y enviar por Correo o WhatsApp">
+            <i class="ti ti-file-type-pdf"></i> Estado Cuenta PDF
+          </button>
           <button class="btn btn-accent btn-sm" onclick="openCustomerStatusDetail(${c.id})">
             <i class="ti ti-report-money"></i> Ver Estatus
           </button>
@@ -1447,7 +2245,7 @@ function renderCustomersList() {
             <a href="${whatsappLink}" target="_blank" class="btn btn-secondary btn-sm" style="color:#059669;">
               <i class="ti ti-brand-whatsapp"></i> WhatsApp
             </a>` : ''}
-          <button class="btn btn-primary btn-sm" onclick="openNewOrderWithCustomer(${c.id})">
+          <button class="btn btn-secondary btn-sm" onclick="openNewOrderWithCustomer(${c.id})">
             <i class="ti ti-plus"></i> Pedido
           </button>
           <button class="btn btn-secondary btn-sm" title="Editar Cliente" onclick="openEditCustomerModal(${c.id})">
@@ -1477,6 +2275,19 @@ function openEditCustomerModal(customerId) {
   document.getElementById('cust-email-input').value = customer.email || '';
   document.getElementById('cust-address-input').value = customer.address || '';
   document.getElementById('cust-notes-input').value = customer.notes || '';
+
+  const typeSel = document.getElementById('cust-client-type-select');
+  const assocNameEl = document.getElementById('cust-association-name-input');
+  const assocPctEl = document.getElementById('cust-association-pct-input');
+  if (typeSel) typeSel.value = customer.client_type || 'VENTA_DIRECTA';
+  if (assocNameEl) assocNameEl.value = customer.association_name || '';
+  if (assocPctEl) {
+    assocPctEl.value = (customer.association_commission_pct !== null && customer.association_commission_pct !== undefined && customer.association_commission_pct !== '')
+      ? customer.association_commission_pct
+      : '';
+    assocPctEl.placeholder = `Defecto: ${getDefaultAssociationPct()}`;
+  }
+  toggleCustomerAssociationFields();
 
   UI.openModal('modal-new-customer');
 }
@@ -2814,6 +3625,18 @@ function openNewCustomerModal(selectForOrder = false) {
   document.getElementById('modal-customer-title').innerHTML = '<i class="ti ti-user-plus"></i> Registrar Cliente';
   document.getElementById('btn-save-customer').innerHTML = '<i class="ti ti-check"></i> Guardar Cliente';
   document.getElementById('form-new-customer').dataset.selectForOrder = selectForOrder ? 'true' : 'false';
+
+  const typeSel = document.getElementById('cust-client-type-select');
+  const assocNameEl = document.getElementById('cust-association-name-input');
+  const assocPctEl = document.getElementById('cust-association-pct-input');
+  if (typeSel) typeSel.value = 'VENTA_DIRECTA';
+  if (assocNameEl) assocNameEl.value = '';
+  if (assocPctEl) {
+    assocPctEl.value = '';
+    assocPctEl.placeholder = `Defecto: ${getDefaultAssociationPct()}`;
+  }
+  toggleCustomerAssociationFields();
+
   UI.openModal('modal-new-customer');
 }
 
@@ -2825,14 +3648,31 @@ async function submitNewCustomer(e) {
   const email = document.getElementById('cust-email-input').value;
   const address = document.getElementById('cust-address-input').value;
   const notes = document.getElementById('cust-notes-input').value;
+  const clientType = document.getElementById('cust-client-type-select')?.value || 'VENTA_DIRECTA';
+  const associationName = document.getElementById('cust-association-name-input')?.value || '';
+  const associationPctRaw = document.getElementById('cust-association-pct-input')?.value;
+  const associationCommissionPct = (clientType === 'ASOCIACION' && associationPctRaw !== '' && associationPctRaw !== undefined)
+    ? parseFloat(associationPctRaw)
+    : null;
   const selectForOrder = document.getElementById('form-new-customer').dataset.selectForOrder === 'true';
+
+  const payload = {
+    name,
+    phone,
+    email,
+    address,
+    notes,
+    client_type: clientType,
+    association_name: clientType === 'ASOCIACION' ? associationName : '',
+    association_commission_pct: associationCommissionPct
+  };
 
   try {
     if (editId) {
-      await API.updateCustomer(editId, { name, phone, email, address, notes });
+      await API.updateCustomer(editId, payload);
       UI.showToast('Cliente actualizado con éxito', 'success');
     } else {
-      const created = await API.createCustomer({ name, phone, email, address, notes });
+      const created = await API.createCustomer(payload);
       UI.showToast('Cliente registrado con éxito', 'success');
 
       if (selectForOrder) {
@@ -3728,6 +4568,12 @@ function applySettingsToUI() {
   const subEl = document.getElementById('header-bakery-subtitle');
   if (subEl) subEl.textContent = subtitle;
 
+  const pct = getDefaultAssociationPct();
+  const pctLabel = document.getElementById('cust-default-assoc-pct-label');
+  if (pctLabel) pctLabel.textContent = `${pct}%`;
+  const pctHint = document.getElementById('cust-modal-default-pct-hint');
+  if (pctHint) pctHint.textContent = `${pct}%`;
+
   document.title = `${name} — Sistema de Gestión`;
 }
 
@@ -3748,6 +4594,7 @@ function openSettingsModal() {
   const waInput = document.getElementById('setting-whatsapp');
   const addrInput = document.getElementById('setting-address');
   const currInput = document.getElementById('setting-currency');
+  const assocInput = document.getElementById('setting-assoc-commission');
   const footerInput = document.getElementById('setting-receipt-footer');
   const emailServiceInput = document.getElementById('setting-emailjs-service');
   const emailTemplateInput = document.getElementById('setting-emailjs-template');
@@ -3759,6 +4606,7 @@ function openSettingsModal() {
   if (waInput) waInput.value = s.whatsapp || '50688881234';
   if (addrInput) addrInput.value = s.address || '';
   if (currInput) currInput.value = s.currency_symbol || '₡';
+  if (assocInput) assocInput.value = getDefaultAssociationPct();
   if (footerInput) footerInput.value = s.receipt_footer || '¡Gracias por endulzar tu día con nosotros! ✨';
   if (emailServiceInput) emailServiceInput.value = s.emailjs_service_id || '';
   if (emailTemplateInput) emailTemplateInput.value = s.emailjs_template_id || '';
@@ -3810,6 +4658,11 @@ async function submitSettings(e) {
     btn.innerHTML = '<i class="ti ti-loader ti-spin"></i> Guardando...';
   }
 
+  const assocRaw = document.getElementById('setting-assoc-commission')?.value;
+  const assocPct = (assocRaw !== undefined && assocRaw !== '' && !isNaN(parseFloat(assocRaw)))
+    ? String(Math.max(0, Math.min(100, parseFloat(assocRaw))))
+    : String(getDefaultAssociationPct());
+
   const payload = {
     bakery_name: document.getElementById('setting-bakery-name').value.trim(),
     bakery_subtitle: document.getElementById('setting-bakery-subtitle').value.trim(),
@@ -3817,6 +4670,7 @@ async function submitSettings(e) {
     whatsapp: document.getElementById('setting-whatsapp').value.trim(),
     address: document.getElementById('setting-address').value.trim(),
     currency_symbol: document.getElementById('setting-currency').value.trim() || '₡',
+    association_commission_pct: assocPct,
     receipt_footer: document.getElementById('setting-receipt-footer').value.trim(),
     emailjs_service_id: document.getElementById('setting-emailjs-service')?.value.trim() || '',
     emailjs_template_id: document.getElementById('setting-emailjs-template')?.value.trim() || '',
@@ -3828,6 +4682,11 @@ async function submitSettings(e) {
     AppState.settings = { ...AppState.settings, ...payload };
     applySettingsToUI();
     UI.closeModal('modal-settings');
+    await refreshCustomersState();
+    if (AppState.currentView === 'customers') {
+      renderCustomersList();
+      if (activeCustomersSubTab === 'status') loadCustomerStatusReport();
+    }
     UI.showToast('¡Configuración guardada exitosamente!', 'success');
   } catch (err) {
     console.error('Error guardando ajustes:', err);

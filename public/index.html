@@ -27,6 +27,7 @@
   <link rel="stylesheet" href="css/styles.css?v=2">
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js"></script>
 </head>
 <body>
@@ -308,7 +309,12 @@
       <div class="card">
         <div class="card-header" style="flex-wrap:wrap; gap:8px;">
           <div class="card-title"><i class="ti ti-users"></i> Clientes & Estado de Cuenta</div>
-          <button class="btn btn-primary btn-sm" onclick="openNewCustomerModal()"><i class="ti ti-plus"></i> Nuevo Cliente</button>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button class="btn btn-secondary btn-sm" onclick="openAssociationPctQuickConfig()" title="Configurar el porcentaje de retribución por defecto para clientes de Asociación">
+              <i class="ti ti-percentage"></i> Retribución Asociación: <strong id="cust-default-assoc-pct-label">10%</strong>
+            </button>
+            <button class="btn btn-primary btn-sm" onclick="openNewCustomerModal()"><i class="ti ti-plus"></i> Nuevo Cliente</button>
+          </div>
         </div>
 
         <div class="filter-tabs" style="margin-bottom:14px;">
@@ -322,23 +328,36 @@
 
         <!-- SUB-VISTA 1: DIRECTORIO DE CLIENTES -->
         <div id="customers-subview-directory">
-          <div class="form-group">
-            <input type="text" id="customers-search-input" class="form-control" placeholder="🔍 Buscar cliente por nombre o teléfono..." oninput="renderCustomersList()">
+          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:12px;">
+            <div class="filter-tabs" style="margin-bottom:0;">
+              <button class="tab-chip active" id="cust-dir-type-ALL" onclick="filterCustomersDirectoryType('ALL')">Todos</button>
+              <button class="tab-chip" id="cust-dir-type-VENTA_DIRECTA" onclick="filterCustomersDirectoryType('VENTA_DIRECTA')">🛍️ Venta Directa</button>
+              <button class="tab-chip" id="cust-dir-type-ASOCIACION" onclick="filterCustomersDirectoryType('ASOCIACION')">🏢 Asociación</button>
+            </div>
+            <input type="text" id="customers-search-input" class="form-control" style="flex:1; min-width:200px; min-height:38px; font-size:13px;" placeholder="🔍 Buscar por nombre, teléfono o asociación..." oninput="renderCustomersList()">
           </div>
           <div id="customers-list-container"></div>
         </div>
 
         <!-- SUB-VISTA 2: ESTATUS & ESTADO DE CUENTA DE CLIENTES -->
         <div id="customers-subview-status" style="display:none;">
-          <!-- Selector de cliente y filtro rápido de deuda -->
+          <!-- Selector de cliente, clasificación y filtro rápido de deuda -->
           <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end; margin-bottom:12px;">
-            <div style="flex:1; min-width:220px;">
+            <div style="flex:1; min-width:200px;">
               <label class="form-label" style="font-size:12px; margin-bottom:4px;"><i class="ti ti-user-search"></i> Seleccionar Cliente</label>
               <select id="cust-status-customer-select" class="form-control" style="min-height:40px; font-size:13px;" onchange="loadCustomerStatusReport()">
                 <option value="">📊 Todos los Clientes (Resumen General)</option>
               </select>
             </div>
-            <div style="min-width:180px;">
+            <div style="min-width:170px;">
+              <label class="form-label" style="font-size:12px; margin-bottom:4px;"><i class="ti ti-building"></i> Clasificación</label>
+              <select id="cust-status-type-filter" class="form-control" style="min-height:40px; font-size:13px;" onchange="loadCustomerStatusReport()">
+                <option value="all">Todas las clasificaciones</option>
+                <option value="VENTA_DIRECTA">🛍️ Venta Directa</option>
+                <option value="ASOCIACION">🏢 Asociación</option>
+              </select>
+            </div>
+            <div style="min-width:170px;">
               <label class="form-label" style="font-size:12px; margin-bottom:4px;"><i class="ti ti-filter"></i> Estatus de Saldo</label>
               <select id="cust-status-debt-filter" class="form-control" style="min-height:40px; font-size:13px;" onchange="loadCustomerStatusReport()">
                 <option value="all">Todos los estatus</option>
@@ -1084,6 +1103,31 @@
           </div>
         </div>
         <div class="form-group">
+          <label class="form-label">Clasificación del Cliente *</label>
+          <select id="cust-client-type-select" class="form-control" onchange="toggleCustomerAssociationFields()">
+            <option value="VENTA_DIRECTA">🛍️ Venta Directa</option>
+            <option value="ASOCIACION">🏢 Asociación (con retribución % sobre venta)</option>
+          </select>
+        </div>
+        <div id="cust-association-fields" style="display:none; background:var(--cream-100); border:1px solid var(--primary-200); border-radius:var(--radius-md); padding:10px 12px; margin-bottom:14px;">
+          <div style="font-size:12px; font-weight:700; color:var(--primary-900); margin-bottom:8px; display:flex; align-items:center; gap:5px;">
+            <i class="ti ti-building-bank"></i> Datos de Asociación & Retribución
+          </div>
+          <div style="display:grid; grid-template-columns: 1.3fr 0.7fr; gap:10px;">
+            <div class="form-group" style="margin-bottom:0;">
+              <label class="form-label" style="font-size:12px;">Nombre de la Asociación</label>
+              <input type="text" id="cust-association-name-input" class="form-control" style="min-height:40px; font-size:13px;" placeholder="Ej: AsoEmpleados / ASE...">
+            </div>
+            <div class="form-group" style="margin-bottom:0;">
+              <label class="form-label" style="font-size:12px;">% Retribución</label>
+              <input type="number" id="cust-association-pct-input" class="form-control" style="min-height:40px; font-size:13px;" min="0" max="100" step="0.1" placeholder="Ej: 10">
+            </div>
+          </div>
+          <div style="font-size:11px; color:var(--cream-600); margin-top:6px;">
+            Si dejas el porcentaje vacío, se aplicará automáticamente el porcentaje global configurado en Ajustes (<span id="cust-modal-default-pct-hint">10%</span>).
+          </div>
+        </div>
+        <div class="form-group">
           <label class="form-label">Dirección de Entrega</label>
           <input type="text" id="cust-address-input" class="form-control" placeholder="Barrio, señas exactas...">
         </div>
@@ -1116,6 +1160,36 @@
         <button class="btn btn-secondary" id="btn-download-ticket" onclick="downloadTicketImage()"><i class="ti ti-download"></i> Descargar Imagen</button>
         <button class="btn btn-secondary" id="btn-share-email" onclick="shareTicketEmail()"><i class="ti ti-mail"></i> Enviar x Correo</button>
         <button class="btn btn-primary" id="btn-share-whatsapp" onclick="shareTicketWhatsApp()"><i class="ti ti-brand-whatsapp"></i> WhatsApp</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 8: ESTADO DE CUENTA DEL CLIENTE (VISTA PREVIA / PDF / CORREO / WHATSAPP) -->
+  <div id="modal-statement" class="modal-overlay" style="z-index: 155;">
+    <div class="modal-sheet" style="max-width: 780px; max-height: 92vh; display:flex; flex-direction:column;">
+      <div class="modal-header">
+        <div class="modal-title" id="modal-statement-title"><i class="ti ti-file-type-pdf"></i> Estado de Cuenta del Cliente</div>
+        <button class="btn-close-modal" onclick="closeModal('modal-statement')">&times;</button>
+      </div>
+      <div style="overflow-y:auto; flex:1; padding:4px 2px; background:#e2e8f0; border-radius:var(--radius-md);">
+        <div id="statement-document-content" style="background:#ffffff; color:#0f172a; padding:24px; margin:8px auto; max-width:700px; border-radius:8px; box-shadow:0 4px 16px rgba(15,23,42,0.12); font-family:'Outfit', sans-serif;">
+          <!-- Se genera dinámicamente -->
+        </div>
+      </div>
+      <div id="statement-recipient-info" style="font-size:12px; color:var(--cream-700); background:var(--cream-100); border:1px solid var(--cream-200); border-radius:var(--radius-sm); padding:8px 12px; margin-top:10px; display:flex; flex-wrap:wrap; gap:12px; align-items:center;"></div>
+      <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap:8px; margin-top:10px;">
+        <button class="btn btn-primary" id="btn-download-statement-pdf" onclick="downloadStatementPDF()">
+          <i class="ti ti-file-type-pdf"></i> Descargar PDF
+        </button>
+        <button class="btn btn-secondary" onclick="printStatement()">
+          <i class="ti ti-printer"></i> Imprimir
+        </button>
+        <button class="btn btn-secondary" id="btn-share-statement-email" onclick="shareStatementEmail()">
+          <i class="ti ti-mail"></i> Enviar Correo
+        </button>
+        <button class="btn btn-accent" id="btn-share-statement-whatsapp" onclick="shareStatementWhatsApp()" style="background:#dcfce7; color:#166534; border-color:#86efac;">
+          <i class="ti ti-brand-whatsapp"></i> WhatsApp
+        </button>
       </div>
     </div>
   </div>
@@ -1255,15 +1329,20 @@
               <input type="text" id="setting-address" class="form-control" placeholder="Ej: Barrio Escalante, 100m Este del Parque, San José" oninput="updateSettingsPreview()">
             </div>
 
-            <div style="display: grid; grid-template-columns: 1fr 2fr; gap: 10px;">
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
               <div class="form-group">
                 <label class="form-label"><i class="ti ti-coin"></i> Moneda</label>
                 <input type="text" id="setting-currency" class="form-control" maxlength="4" placeholder="Ej: ₡, $, Q" oninput="updateSettingsPreview()">
               </div>
               <div class="form-group">
-                <label class="form-label"><i class="ti ti-message"></i> Pie de Ticket (Agradecimiento)</label>
-                <input type="text" id="setting-receipt-footer" class="form-control" placeholder="Ej: ¡Muchas gracias por su preferencia!" oninput="updateSettingsPreview()">
+                <label class="form-label"><i class="ti ti-percentage"></i> Retribución Asociación (%)</label>
+                <input type="number" id="setting-assoc-commission" class="form-control" min="0" max="100" step="0.1" placeholder="Ej: 10">
               </div>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label"><i class="ti ti-message"></i> Pie de Ticket / Estado de Cuenta</label>
+              <input type="text" id="setting-receipt-footer" class="form-control" placeholder="Ej: ¡Muchas gracias por su preferencia!" oninput="updateSettingsPreview()">
             </div>
 
             <!-- Sección de Correo Automático (EmailJS) -->
@@ -1433,8 +1512,8 @@
   </div>
 
   <!-- SCRIPTS -->
-  <script src="js/api.js?v=11"></script>
-  <script src="js/ui.js?v=11"></script>
-  <script src="js/app.js?v=11"></script>
+  <script src="js/api.js?v=12"></script>
+  <script src="js/ui.js?v=12"></script>
+  <script src="js/app.js?v=12"></script>
 </body>
 </html>
