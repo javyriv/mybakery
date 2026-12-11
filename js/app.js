@@ -4,6 +4,7 @@ const AppState = {
   products: [],
   ingredients: [],
   customers: [],
+  associations: [],
   orders: [],
   inventoryFilter: 'ALL',
   ordersPeriod: 'today',
@@ -31,6 +32,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   await Promise.all([
     refreshInventoryState(),
     refreshProductsState(),
+    refreshAssociationsState(),
     refreshCustomersState()
   ]);
 
@@ -91,13 +93,19 @@ function switchView(viewName, filterParam = null) {
     }
   }
   if (viewName === 'customers') {
-    refreshCustomersState().then(() => {
+    Promise.all([refreshAssociationsState(), refreshCustomersState()]).then(() => {
       populateCustomerStatusSelect();
+      populateAssociationSelects();
       renderCustomersList();
+      renderAssociationsList();
       if (filterParam === 'status') {
         switchCustomersSubTab('status');
+      } else if (filterParam === 'associations') {
+        switchCustomersSubTab('associations');
       } else if (filterParam && typeof filterParam === 'object' && filterParam.statusCustomerId) {
         openCustomerStatusDetail(filterParam.statusCustomerId);
+      } else if (filterParam && typeof filterParam === 'object' && filterParam.statusAssociationId) {
+        openAssociationStatusView(filterParam.statusAssociationId);
       } else if (filterParam === 'status_debt') {
         switchCustomersSubTab('status', { debtFilter: 'with_debt', period: 'all' });
       } else {
@@ -449,6 +457,15 @@ async function refreshProductsState() {
 
 async function refreshCustomersState() {
   AppState.customers = await API.getCustomers();
+}
+
+async function refreshAssociationsState() {
+  try {
+    AppState.associations = await API.getAssociations();
+  } catch (e) {
+    console.warn('Error cargando asociaciones:', e);
+    AppState.associations = [];
+  }
 }
 
 function filterInventoryCategory(category) {
@@ -927,25 +944,276 @@ function populateCustomerStatusSelect() {
   }
 }
 
+function populateAssociationSelects() {
+  const list = [...(AppState.associations || [])].sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+
+  const custAssocSel = document.getElementById('cust-association-select');
+  if (custAssocSel) {
+    const prev = custAssocSel.value;
+    custAssocSel.innerHTML = '<option value="">-- Seleccionar Asociación --</option>' +
+      list.map(a => `<option value="${a.id}" data-pct="${a.commission_pct}" data-name="${escapeQuotes(a.name)}">${a.name} (${a.commission_pct}%)</option>`).join('');
+    if (prev && list.some(a => String(a.id) === String(prev))) custAssocSel.value = prev;
+  }
+
+  const statusAssocSel = document.getElementById('cust-status-association-filter');
+  if (statusAssocSel) {
+    const prev = statusAssocSel.value;
+    statusAssocSel.innerHTML = '<option value="all">🏢 Todas las Asociaciones</option>' +
+      list.map(a => `<option value="${a.id}">🏢 ${a.name} (${a.commission_pct}%)</option>`).join('');
+    if (prev && prev !== 'all' && list.some(a => String(a.id) === String(prev))) statusAssocSel.value = prev;
+  }
+}
+
+function onCustomerAssociationSelectChange() {
+  const sel = document.getElementById('cust-association-select');
+  const pctEl = document.getElementById('cust-association-pct-input');
+  const hiddenNameEl = document.getElementById('cust-association-name-input');
+  if (!sel) return;
+  const opt = sel.options[sel.selectedIndex];
+  if (opt && sel.value) {
+    const assocPct = opt.dataset.pct;
+    if (pctEl) pctEl.placeholder = `Asoc: ${assocPct}%`;
+    if (hiddenNameEl) hiddenNameEl.value = opt.dataset.name || '';
+  } else {
+    if (pctEl) pctEl.placeholder = `Defecto: ${getDefaultAssociationPct()}%`;
+    if (hiddenNameEl) hiddenNameEl.value = '';
+  }
+}
+
+function renderAssociationsList() {
+  const container = document.getElementById('associations-list-container');
+  if (!container) return;
+
+  const search = (document.getElementById('associations-search-input')?.value || '').trim().toLowerCase();
+  let list = AppState.associations || [];
+  if (search) {
+    list = list.filter(a =>
+      (a.name || '').toLowerCase().includes(search) ||
+      (a.contact_name || '').toLowerCase().includes(search) ||
+      (a.email || '').toLowerCase().includes(search) ||
+      (a.phone || '').toLowerCase().includes(search)
+    );
+  }
+
+  if (list.length === 0) {
+    container.innerHTML = `
+      <div style="text-align:center; padding:32px 16px; color:var(--cream-500); background:var(--cream-50); border-radius:var(--radius-md); border:1px dashed var(--cream-300);">
+        <i class="ti ti-building-bank" style="font-size:32px; display:block; margin-bottom:8px; color:var(--cream-400);"></i>
+        <div style="font-weight:700; color:var(--cream-700); margin-bottom:4px;">Aún no hay asociaciones registradas</div>
+        <div style="font-size:12px; margin-bottom:12px;">Crea una asociación con su correo, WhatsApp y porcentaje de retribución para asignar clientes y generar estados de cuenta directos.</div>
+        <button class="btn btn-primary btn-sm" onclick="openNewAssociationModal(false)">
+          <i class="ti ti-plus"></i> Agregar Primera Asociación
+        </button>
+      </div>
+    `;
+    return;
+  }
+
+  container.innerHTML = list.map(a => {
+    const cleanPhone = a.phone ? a.phone.replace(/[^0-9]/g, '') : '';
+    const waLink = cleanPhone ? `https://wa.me/${cleanPhone}` : null;
+    return `
+      <div class="item-card">
+        <div class="item-card-top">
+          <div>
+            <div class="item-card-title" style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+              <span><i class="ti ti-building-bank" style="color:var(--primary-600);"></i> ${a.name}</span>
+              <span class="badge badge-info" style="font-size:11px;">Retribución: ${a.commission_pct}%</span>
+            </div>
+            <div class="item-card-meta" style="margin-top:3px;">
+              ${a.contact_name ? `👤 ${a.contact_name} • ` : ''}
+              📱 ${a.phone || 'Sin WhatsApp'} • 📧 ${a.email || 'Sin correo'}
+            </div>
+          </div>
+          <span class="badge badge-mint">${a.clients_count || 0} cliente(s)</span>
+        </div>
+        <div class="item-card-details">
+          <div class="detail-pill">Compras Clientes: <strong>${a.total_orders || 0}</strong></div>
+          <div class="detail-pill">Ventas Totales: <strong>${UI.formatCurrency(a.total_purchases || 0)}</strong></div>
+          <div class="detail-pill" style="background:#eff6ff; border-color:#bfdbfe;">Retribución (${a.commission_pct}%): <strong style="color:#1d4ed8;">${UI.formatCurrency(a.total_commission || 0)}</strong></div>
+          <div class="detail-pill">Saldo Clientes: <strong style="color:${(a.pending_balance || 0) > 0.01 ? '#dc2626' : '#059669'};">${UI.formatCurrency(a.pending_balance || 0)}</strong></div>
+        </div>
+        ${a.notes ? `<div style="font-size:12px; color:var(--cream-700);">📌 ${a.notes}</div>` : ''}
+        <div class="item-card-actions" style="flex-wrap:wrap;">
+          <button class="btn btn-primary btn-sm" onclick="openAssociationStatementById(${a.id}, false)" title="Generar Estado de Cuenta PDF y enviar al correo o WhatsApp de la asociación">
+            <i class="ti ti-file-type-pdf"></i> Estado Cuenta PDF
+          </button>
+          <button class="btn btn-accent btn-sm" onclick="openAssociationStatusView(${a.id})">
+            <i class="ti ti-report-money"></i> Ver Estatus x Período
+          </button>
+          ${waLink ? `
+            <a href="${waLink}" target="_blank" class="btn btn-secondary btn-sm" style="color:#059669;">
+              <i class="ti ti-brand-whatsapp"></i> WhatsApp
+            </a>` : ''}
+          <button class="btn btn-secondary btn-sm" onclick="openEditAssociationModal(${a.id})">
+            <i class="ti ti-edit"></i> Editar
+          </button>
+          <button class="btn btn-danger btn-sm btn-icon" title="Eliminar Asociación" onclick="confirmDeleteAssociation(${a.id}, '${escapeQuotes(a.name)}')">
+            <i class="ti ti-trash"></i>
+          </button>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function openNewAssociationModal(fromCustomer = false) {
+  document.getElementById('form-association').reset();
+  document.getElementById('assoc-edit-id').value = '';
+  document.getElementById('assoc-from-customer').value = fromCustomer ? 'true' : 'false';
+  document.getElementById('assoc-pct-input').value = getDefaultAssociationPct();
+  document.getElementById('modal-association-title').innerHTML = '<i class="ti ti-building-bank"></i> Nueva Asociación';
+  document.getElementById('btn-save-association').innerHTML = fromCustomer
+    ? '<i class="ti ti-check"></i> Guardar y Seleccionar'
+    : '<i class="ti ti-check"></i> Guardar Asociación';
+  UI.openModal('modal-association');
+}
+
+function openEditAssociationModal(assocId) {
+  const assoc = (AppState.associations || []).find(a => String(a.id) === String(assocId));
+  if (!assoc) return;
+  document.getElementById('form-association').reset();
+  document.getElementById('assoc-edit-id').value = assoc.id;
+  document.getElementById('assoc-from-customer').value = 'false';
+  document.getElementById('assoc-name-input').value = assoc.name || '';
+  document.getElementById('assoc-contact-input').value = assoc.contact_name || '';
+  document.getElementById('assoc-phone-input').value = assoc.phone || '';
+  document.getElementById('assoc-email-input').value = assoc.email || '';
+  document.getElementById('assoc-pct-input').value = assoc.commission_pct ?? getDefaultAssociationPct();
+  document.getElementById('assoc-notes-input').value = assoc.notes || '';
+  document.getElementById('modal-association-title').innerHTML = '<i class="ti ti-edit"></i> Editar Asociación';
+  document.getElementById('btn-save-association').innerHTML = '<i class="ti ti-check"></i> Actualizar Asociación';
+  UI.openModal('modal-association');
+}
+
+async function submitAssociation(e) {
+  e.preventDefault();
+  const editId = document.getElementById('assoc-edit-id').value;
+  const fromCustomer = document.getElementById('assoc-from-customer')?.value === 'true';
+  const payload = {
+    name: document.getElementById('assoc-name-input').value.trim(),
+    contact_name: document.getElementById('assoc-contact-input').value.trim(),
+    phone: document.getElementById('assoc-phone-input').value.trim(),
+    email: document.getElementById('assoc-email-input').value.trim(),
+    commission_pct: parseFloat(document.getElementById('assoc-pct-input').value),
+    notes: document.getElementById('assoc-notes-input').value.trim()
+  };
+
+  try {
+    let saved = null;
+    if (editId) {
+      saved = await API.updateAssociation(editId, payload);
+      UI.showToast('Asociación actualizada con éxito', 'success');
+    } else {
+      saved = await API.createAssociation(payload);
+      UI.showToast(`Asociación '${payload.name}' creada con éxito`, 'success');
+    }
+
+    UI.closeModal('modal-association');
+    await Promise.all([refreshAssociationsState(), refreshCustomersState()]);
+    populateAssociationSelects();
+    renderAssociationsList();
+    renderCustomersList();
+
+    if (fromCustomer && saved && saved.id) {
+      const sel = document.getElementById('cust-association-select');
+      if (sel) {
+        sel.value = String(saved.id);
+        onCustomerAssociationSelectChange();
+      }
+    }
+
+    if (AppState.currentView === 'customers' && activeCustomersSubTab === 'status') {
+      loadCustomerStatusReport();
+    }
+  } catch (err) {
+    UI.showToast(err.message, 'error');
+  }
+}
+
+async function confirmDeleteAssociation(assocId, name) {
+  if (!confirm(`¿Deseas eliminar la asociación '${name}'? Los clientes asignados seguirán existiendo pero quedarán sin asociación vinculada.`)) {
+    return;
+  }
+  try {
+    const res = await API.deleteAssociation(assocId);
+    UI.showToast(res.message || 'Asociación eliminada', 'success');
+    await Promise.all([refreshAssociationsState(), refreshCustomersState()]);
+    populateAssociationSelects();
+    renderAssociationsList();
+    renderCustomersList();
+    if (activeCustomersSubTab === 'status') loadCustomerStatusReport();
+  } catch (err) {
+    UI.showToast(err.message, 'error');
+  }
+}
+
+function openAssociationStatusView(assocId) {
+  const custSel = document.getElementById('cust-status-customer-select');
+  const assocSel = document.getElementById('cust-status-association-filter');
+  const typeSel = document.getElementById('cust-status-type-filter');
+  const debtSel = document.getElementById('cust-status-debt-filter');
+  if (custSel) custSel.value = '';
+  if (typeSel) typeSel.value = 'ASOCIACION';
+  if (debtSel) debtSel.value = 'all';
+  if (assocSel) assocSel.value = String(assocId);
+  switchCustomersSubTab('status', { associationId: assocId, period: 'month' });
+}
+
+function onStatusCustomerSelectChange() {
+  const custSel = document.getElementById('cust-status-customer-select');
+  const assocSel = document.getElementById('cust-status-association-filter');
+  if (custSel && custSel.value && assocSel) {
+    assocSel.value = 'all';
+  }
+  loadCustomerStatusReport();
+}
+
+function onStatusAssociationSelectChange() {
+  const custSel = document.getElementById('cust-status-customer-select');
+  const assocSel = document.getElementById('cust-status-association-filter');
+  const typeSel = document.getElementById('cust-status-type-filter');
+  if (assocSel && assocSel.value && assocSel.value !== 'all') {
+    if (custSel) custSel.value = '';
+    if (typeSel) typeSel.value = 'ASOCIACION';
+  }
+  loadCustomerStatusReport();
+}
+
 function switchCustomersSubTab(tab, opts = {}) {
   activeCustomersSubTab = tab;
   const isDir = tab === 'directory';
+  const isAssoc = tab === 'associations';
+  const isStatus = tab === 'status';
 
   const tabDir = document.getElementById('cust-subtab-directory');
+  const tabAssoc = document.getElementById('cust-subtab-associations');
   const tabStatus = document.getElementById('cust-subtab-status');
   const subDir = document.getElementById('customers-subview-directory');
+  const subAssoc = document.getElementById('customers-subview-associations');
   const subStatus = document.getElementById('customers-subview-status');
 
   if (tabDir) tabDir.classList.toggle('active', isDir);
-  if (tabStatus) tabStatus.classList.toggle('active', !isDir);
+  if (tabAssoc) tabAssoc.classList.toggle('active', isAssoc);
+  if (tabStatus) tabStatus.classList.toggle('active', isStatus);
   if (subDir) subDir.style.display = isDir ? 'block' : 'none';
-  if (subStatus) subStatus.style.display = !isDir ? 'block' : 'none';
+  if (subAssoc) subAssoc.style.display = isAssoc ? 'block' : 'none';
+  if (subStatus) subStatus.style.display = isStatus ? 'block' : 'none';
 
-  if (!isDir) {
+  if (isStatus) {
     populateCustomerStatusSelect();
+    populateAssociationSelects();
     if (opts.customerId !== undefined) {
       const sel = document.getElementById('cust-status-customer-select');
       if (sel) sel.value = opts.customerId ? String(opts.customerId) : '';
+      const aSel = document.getElementById('cust-status-association-filter');
+      if (opts.customerId && aSel) aSel.value = 'all';
+    }
+    if (opts.associationId !== undefined) {
+      const aSel = document.getElementById('cust-status-association-filter');
+      if (aSel) aSel.value = opts.associationId ? String(opts.associationId) : 'all';
+      const sel = document.getElementById('cust-status-customer-select');
+      if (opts.associationId && sel) sel.value = '';
     }
     if (opts.debtFilter !== undefined) {
       const debtSel = document.getElementById('cust-status-debt-filter');
@@ -956,6 +1224,8 @@ function switchCustomersSubTab(tab, opts = {}) {
     } else {
       loadCustomerStatusReport();
     }
+  } else if (isAssoc) {
+    refreshAssociationsState().then(() => renderAssociationsList());
   } else {
     renderCustomersList();
   }
@@ -965,8 +1235,10 @@ function openCustomerStatusDetail(customerId) {
   const sel = document.getElementById('cust-status-customer-select');
   const debtSel = document.getElementById('cust-status-debt-filter');
   const typeSel = document.getElementById('cust-status-type-filter');
+  const assocSel = document.getElementById('cust-status-association-filter');
   if (debtSel) debtSel.value = 'all';
   if (typeSel) typeSel.value = 'all';
+  if (assocSel) assocSel.value = 'all';
   if (sel) sel.value = String(customerId);
   switchCustomersSubTab('status', { customerId, debtFilter: 'all', period: 'all' });
 }
@@ -1138,18 +1410,37 @@ function getActiveCustomerStatusPeriodLabel() {
   return 'Histórico Total';
 }
 
+let currentAssociationStatementData = null;
+
 async function loadCustomerStatusReport() {
   const container = document.getElementById('cust-status-report-container');
   if (!container) return;
 
   const customerId = document.getElementById('cust-status-customer-select')?.value || '';
+  const associationId = document.getElementById('cust-status-association-filter')?.value || 'all';
   const clientType = document.getElementById('cust-status-type-filter')?.value || 'all';
   const debtFilter = document.getElementById('cust-status-debt-filter')?.value || 'all';
 
   const params = { ...activeCustomerStatusOptions };
+  if (debtFilter && debtFilter !== 'all') params.debt_filter = debtFilter;
+
+  // Si se seleccionó una asociación específica (y no un cliente individual), mostrar el estado de cuenta de esa asociación
+  if (!customerId && associationId && associationId !== 'all') {
+    try {
+      const assocData = await API.getAssociationStatement(associationId, params);
+      currentAssociationStatementData = assocData;
+      currentCustomerStatusData = null;
+      renderAssociationStatusReport(assocData);
+    } catch (err) {
+      UI.showToast('Error cargando estado de cuenta de asociación: ' + err.message, 'error');
+      container.innerHTML = `<div style="text-align:center; padding:24px; color:var(--danger);">Error al cargar el estado de cuenta de la asociación.</div>`;
+    }
+    return;
+  }
+
+  currentAssociationStatementData = null;
   if (customerId) params.customer_id = customerId;
   else if (clientType && clientType !== 'all') params.client_type = clientType;
-  if (debtFilter && debtFilter !== 'all') params.debt_filter = debtFilter;
 
   try {
     const data = await API.getCustomerStatus(params);
@@ -1159,6 +1450,177 @@ async function loadCustomerStatusReport() {
     UI.showToast('Error cargando estatus de cliente: ' + err.message, 'error');
     container.innerHTML = `<div style="text-align:center; padding:24px; color:var(--danger);">Error al cargar el estado de cuenta.</div>`;
   }
+}
+
+function renderAssociationStatusReport(data) {
+  const container = document.getElementById('cust-status-report-container');
+  if (!container || !data || !data.association) return;
+
+  const a = data.association;
+  const s = data.summary || {};
+  const clients = data.clients || [];
+  const orders = data.orders || [];
+
+  const clientsRowsHtml = clients.length > 0 ? clients.map(c => `
+    <tr style="border-bottom:1px solid var(--cream-100);">
+      <td style="padding:10px 8px;">
+        <div style="font-weight:700; color:var(--cream-900);">${c.name}</div>
+        <div style="font-size:11px; color:var(--cream-500);">${c.phone || 'Sin teléfono'}${c.email ? ' • ' + c.email : ''}</div>
+      </td>
+      <td style="padding:10px 8px; text-align:center;">
+        <span class="badge badge-mint" style="font-size:11px;">${c.total_orders} compra(s)</span>
+      </td>
+      <td style="padding:10px 8px; text-align:right; font-weight:700;">${UI.formatCurrency(c.total_purchases)}</td>
+      <td style="padding:10px 8px; text-align:right; color:#059669; font-weight:600;">${UI.formatCurrency(c.total_paid)}</td>
+      <td style="padding:10px 8px; text-align:right;">
+        ${c.pending_balance > 0.01 ? `<strong style="color:#dc2626;">${UI.formatCurrency(c.pending_balance)}</strong>` : '<span class="badge badge-success">Al Día</span>'}
+      </td>
+      <td style="padding:10px 8px; text-align:right; font-weight:800; color:#1d4ed8;">
+        ${UI.formatCurrency(c.association_commission_amount)} <span style="font-size:10px; font-weight:600;">(${c.effective_commission_pct}%)</span>
+      </td>
+      <td style="padding:10px 8px; text-align:center; white-space:nowrap;">
+        <button class="btn btn-secondary btn-sm" style="min-height:30px; padding:2px 8px; font-size:11px;" onclick="openCustomerStatementById(${c.id}, true)">
+          <i class="ti ti-file-type-pdf"></i> PDF
+        </button>
+        <button class="btn btn-primary btn-sm" style="min-height:30px; padding:2px 8px; font-size:11px;" onclick="selectCustomerInStatus(${c.id})">
+          <i class="ti ti-eye"></i>
+        </button>
+      </td>
+    </tr>
+  `).join('') : `
+    <tr>
+      <td colspan="7" style="text-align:center; padding:22px; color:var(--cream-500);">
+        No hay clientes asignados a esta asociación (o sin resultados para el filtro actual).
+      </td>
+    </tr>
+  `;
+
+  const ordersRowsHtml = orders.length > 0 ? orders.map(o => {
+    const isCanceled = o.status === 'CANCELADO';
+    const itemsStr = (o.items || []).map(it => `${it.quantity}x ${it.product_name}`).join(', ') || 'Sin detalle';
+    const bal = Math.max(0, Math.round(((parseFloat(o.total_amount) || 0) - (parseFloat(o.total_paid) || 0)) * 100) / 100);
+    return `
+      <tr style="border-bottom:1px solid var(--cream-100); ${isCanceled ? 'opacity:0.55;' : ''}">
+        <td style="padding:8px; white-space:nowrap;">
+          <div style="font-weight:700;">📅 ${UI.formatDate(o.delivery_date)}</div>
+          <div style="font-size:10px; color:var(--cream-500);">#${o.order_number}</div>
+        </td>
+        <td style="padding:8px; font-weight:700; color:var(--cream-900);">${o.customer_name}</td>
+        <td style="padding:8px; font-size:12px; color:var(--cream-700);">${itemsStr}</td>
+        <td style="padding:8px; text-align:right; font-weight:700;">${UI.formatCurrency(o.total_amount)}</td>
+        <td style="padding:8px; text-align:right; color:${!isCanceled && bal > 0.01 ? '#dc2626' : '#059669'}; font-weight:700;">
+          ${isCanceled ? 'Cancelado' : (bal > 0.01 ? UI.formatCurrency(bal) : 'Pagado')}
+        </td>
+        <td style="padding:8px; text-align:right; font-weight:700; color:#1d4ed8;">
+          ${isCanceled ? '—' : UI.formatCurrency(o.order_commission || 0)}
+        </td>
+      </tr>
+    `;
+  }).join('') : `
+    <tr>
+      <td colspan="6" style="text-align:center; padding:22px; color:var(--cream-500);">
+        No se registran ventas a clientes de esta asociación en el período seleccionado.
+      </td>
+    </tr>
+  `;
+
+  container.innerHTML = `
+    <!-- Encabezado de la Asociación -->
+    <div style="background:#eff6ff; border:1px solid #93c5fd; border-radius:var(--radius-md); padding:14px; margin-bottom:14px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+      <div>
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          <span style="font-size:18px; font-weight:800; color:#1e3a8a;"><i class="ti ti-building-bank"></i> ${a.name}</span>
+          <span class="badge badge-info" style="font-size:11px;">Retribución: ${a.commission_pct}%</span>
+          <span class="badge badge-mint" style="font-size:11px;">${s.total_clients || 0} cliente(s)</span>
+        </div>
+        <div style="font-size:12px; color:#1e40af; margin-top:4px;">
+          ${a.contact_name ? `👤 ${a.contact_name} • ` : ''}📱 ${a.phone || 'Sin WhatsApp'} • 📧 ${a.email || 'Sin correo'}
+        </div>
+        ${a.notes ? `<div style="font-size:11px; color:#3b82f6; margin-top:2px;">📌 ${a.notes}</div>` : ''}
+      </div>
+      <div style="display:flex; gap:6px; flex-wrap:wrap;">
+        <button class="btn btn-primary btn-sm" onclick="openCurrentStatementModal()">
+          <i class="ti ti-file-type-pdf"></i> Generar Estado de Cuenta PDF / Enviar a Asociación
+        </button>
+        <button class="btn btn-secondary btn-sm" onclick="openEditAssociationModal(${a.id})">
+          <i class="ti ti-edit"></i> Editar
+        </button>
+      </div>
+    </div>
+
+    <!-- KPIs de Liquidación de la Asociación -->
+    <div class="stats-grid">
+      <div class="stat-card blue">
+        <span class="stat-label">Ventas a Clientes</span>
+        <span class="stat-value">${UI.formatCurrency(s.total_purchases || 0)}</span>
+        <span class="stat-sub">${s.total_orders || 0} compra(s) • ${s.active_clients || 0} activos</span>
+      </div>
+      <div class="stat-card blue" style="border-color:#93c5fd; background:#eff6ff;">
+        <span class="stat-label" style="color:#1e40af;">Retribución a Asociación (${a.commission_pct}%)</span>
+        <span class="stat-value" style="color:#1d4ed8;">${UI.formatCurrency(s.total_commission_amount || 0)}</span>
+        <span class="stat-sub">Monto a liquidar a ${a.name}</span>
+      </div>
+      <div class="stat-card mint">
+        <span class="stat-label">Neto Panadería</span>
+        <span class="stat-value" style="color:#059669;">${UI.formatCurrency(s.net_bakery_amount || 0)}</span>
+        <span class="stat-sub">Abonado: ${UI.formatCurrency(s.total_paid || 0)}</span>
+      </div>
+      <div class="stat-card ${(s.pending_balance || 0) > 0.01 ? 'red' : 'mint'}">
+        <span class="stat-label">Saldo Pendiente Clientes</span>
+        <span class="stat-value" style="color:${(s.pending_balance || 0) > 0.01 ? '#dc2626' : '#059669'};">${UI.formatCurrency(s.pending_balance || 0)}</span>
+        <span class="stat-sub">${s.clients_with_debt || 0} cliente(s) con saldo</span>
+      </div>
+    </div>
+
+    <!-- Tabla 1: Resumen por Cliente de la Asociación -->
+    <div style="background:#fff; border-radius:var(--radius-md); padding:14px; border:1px solid var(--cream-200); margin-bottom:14px;">
+      <h4 style="font-size:14px; font-weight:700; color:var(--cream-800); margin:0 0 10px 0; display:flex; align-items:center; gap:6px;">
+        <i class="ti ti-users" style="color:var(--primary-600);"></i> Clientes Pertenecientes a ${a.name} (${clients.length})
+      </h4>
+      <div style="overflow-x:auto;">
+        <table style="width:100%; border-collapse:collapse; min-width:660px; font-size:13px;">
+          <thead>
+            <tr style="border-bottom:2px solid var(--cream-200); background:var(--cream-50); color:var(--cream-800); text-transform:uppercase; font-size:10px;">
+              <th style="padding:8px; text-align:left;">Cliente</th>
+              <th style="padding:8px; text-align:center;">Compras</th>
+              <th style="padding:8px; text-align:right;">Total Comprado</th>
+              <th style="padding:8px; text-align:right;">Abonado</th>
+              <th style="padding:8px; text-align:right;">Debe</th>
+              <th style="padding:8px; text-align:right;">Retribución</th>
+              <th style="padding:8px; text-align:center;">Ver</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${clientsRowsHtml}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Tabla 2: Detalle de Ventas por Fecha -->
+    <div style="background:#fff; border-radius:var(--radius-md); padding:14px; border:1px solid var(--cream-200);">
+      <h4 style="font-size:14px; font-weight:700; color:var(--cream-800); margin:0 0 10px 0; display:flex; align-items:center; gap:6px;">
+        <i class="ti ti-calendar-dollar" style="color:var(--primary-600);"></i> Detalle de Ventas por Fecha (${orders.length})
+      </h4>
+      <div style="overflow-x:auto;">
+        <table style="width:100%; border-collapse:collapse; min-width:640px; font-size:12px;">
+          <thead>
+            <tr style="border-bottom:2px solid var(--cream-200); background:var(--cream-50); color:var(--cream-800); text-transform:uppercase; font-size:10px;">
+              <th style="padding:8px; text-align:left;">Fecha / Pedido</th>
+              <th style="padding:8px; text-align:left;">Cliente</th>
+              <th style="padding:8px; text-align:left;">Productos</th>
+              <th style="padding:8px; text-align:right;">Total Venta</th>
+              <th style="padding:8px; text-align:right;">Saldo</th>
+              <th style="padding:8px; text-align:right;">Retribución</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${ordersRowsHtml}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
 }
 
 function renderCustomerStatusReport(data) {
@@ -1545,11 +2007,35 @@ function renderCustomerStatusReport(data) {
 
 function selectCustomerInStatus(customerId) {
   const sel = document.getElementById('cust-status-customer-select');
+  const assocSel = document.getElementById('cust-status-association-filter');
+  if (assocSel) assocSel.value = 'all';
   if (sel) sel.value = String(customerId);
   loadCustomerStatusReport();
 }
 
 // ==================== GENERACIÓN DE ESTADO DE CUENTA PDF, CORREO Y WHATSAPP ====================
+async function openAssociationStatementById(assocId, useActivePeriod = false) {
+  try {
+    const params = useActivePeriod ? { ...activeCustomerStatusOptions } : { period: 'all' };
+    const data = await API.getAssociationStatement(assocId, params);
+    const periodLabel = useActivePeriod ? getActiveCustomerStatusPeriodLabel() : 'Histórico Total';
+    if (!data || !data.association) {
+      UI.showToast('No se encontró información de la asociación.', 'error');
+      return;
+    }
+    openStatementModalWithContext({
+      mode: 'association',
+      association: data.association,
+      summary: data.summary || {},
+      clients: data.clients || [],
+      orders: data.orders || [],
+      periodLabel
+    });
+  } catch (err) {
+    UI.showToast('Error generando estado de cuenta de asociación: ' + err.message, 'error');
+  }
+}
+
 async function openCustomerStatementById(customerId, useActivePeriod = false) {
   try {
     const params = useActivePeriod ? { ...activeCustomerStatusOptions, customer_id: customerId } : { period: 'all', customer_id: customerId };
@@ -1572,11 +2058,22 @@ async function openCustomerStatementById(customerId, useActivePeriod = false) {
 }
 
 function openCurrentStatementModal() {
+  const periodLabel = getActiveCustomerStatusPeriodLabel();
+  if (currentAssociationStatementData && currentAssociationStatementData.association) {
+    openStatementModalWithContext({
+      mode: 'association',
+      association: currentAssociationStatementData.association,
+      summary: currentAssociationStatementData.summary || {},
+      clients: currentAssociationStatementData.clients || [],
+      orders: currentAssociationStatementData.orders || [],
+      periodLabel
+    });
+    return;
+  }
   if (!currentCustomerStatusData) {
     UI.showToast('Carga primero el reporte de estatus.', 'warning');
     return;
   }
-  const periodLabel = getActiveCustomerStatusPeriodLabel();
   if (currentCustomerStatusData.selected_customer) {
     openStatementModalWithContext({
       mode: 'customer',
@@ -1601,9 +2098,13 @@ function openStatementModalWithContext(ctx) {
   activeStatementContext = ctx;
   const titleEl = document.getElementById('modal-statement-title');
   if (titleEl) {
-    titleEl.innerHTML = ctx.mode === 'customer'
-      ? `<i class="ti ti-file-type-pdf"></i> Estado de Cuenta — ${ctx.customer.name}`
-      : `<i class="ti ti-file-type-pdf"></i> Resumen de Cuentas & Asociación`;
+    if (ctx.mode === 'customer') {
+      titleEl.innerHTML = `<i class="ti ti-file-type-pdf"></i> Estado de Cuenta — ${ctx.customer.name}`;
+    } else if (ctx.mode === 'association') {
+      titleEl.innerHTML = `<i class="ti ti-building-bank"></i> Estado de Cuenta Asociación — ${ctx.association.name}`;
+    } else {
+      titleEl.innerHTML = `<i class="ti ti-file-type-pdf"></i> Resumen de Cuentas & Asociación`;
+    }
   }
 
   renderStatementDocument(ctx);
@@ -1613,9 +2114,16 @@ function openStatementModalWithContext(ctx) {
     if (ctx.mode === 'customer') {
       const c = ctx.customer;
       recInfo.innerHTML = `
-        <span><strong>Destinatario:</strong> ${c.name}</span>
+        <span><strong>Destinatario (Cliente):</strong> ${c.name}</span>
         <span>📧 ${c.email ? `<strong>${c.email}</strong>` : '<span style="color:#b45309;">Sin correo registrado (se pedirá al enviar)</span>'}</span>
         <span>📱 ${c.phone ? `<strong>${c.phone}</strong>` : '<span style="color:#b45309;">Sin teléfono registrado (se pedirá al enviar)</span>'}</span>
+      `;
+    } else if (ctx.mode === 'association') {
+      const a = ctx.association;
+      recInfo.innerHTML = `
+        <span><strong>Destinatario (Asociación):</strong> ${a.name}${a.contact_name ? ` (${a.contact_name})` : ''}</span>
+        <span>📧 ${a.email ? `<strong>${a.email}</strong>` : '<span style="color:#b45309;">Sin correo registrado (se pedirá al enviar)</span>'}</span>
+        <span>📱 ${a.phone ? `<strong>${a.phone}</strong>` : '<span style="color:#b45309;">Sin WhatsApp registrado (se pedirá al enviar)</span>'}</span>
       `;
     } else {
       recInfo.innerHTML = `
@@ -1806,6 +2314,132 @@ function renderStatementDocument(ctx) {
     return;
   }
 
+  // MODO ESTADO DE CUENTA DE UNA ASOCIACIÓN ESPECÍFICA
+  if (ctx.mode === 'association') {
+    const a = ctx.association;
+    const sum = ctx.summary || {};
+    const clients = ctx.clients || [];
+    const orders = ctx.orders || [];
+
+    const clientsTableRows = clients.length > 0 ? clients.map(c => `
+      <tr style="border-bottom:1px solid #e2e8f0;">
+        <td style="padding:6px;"><strong>${c.name}</strong>${c.phone ? `<div style="font-size:10px; color:#64748b;">${c.phone}</div>` : ''}</td>
+        <td style="padding:6px; text-align:center;">${c.total_orders}</td>
+        <td style="padding:6px; text-align:right; font-weight:600;">${UI.formatCurrency(c.total_purchases)}</td>
+        <td style="padding:6px; text-align:right; color:#059669;">${UI.formatCurrency(c.total_paid)}</td>
+        <td style="padding:6px; text-align:right; font-weight:700; color:${c.pending_balance > 0.01 ? '#dc2626' : '#059669'};">${UI.formatCurrency(c.pending_balance)}</td>
+        <td style="padding:6px; text-align:right; font-weight:700; color:#1d4ed8;">${UI.formatCurrency(c.association_commission_amount)} (${c.effective_commission_pct}%)</td>
+      </tr>
+    `).join('') : `<tr><td colspan="6" style="padding:12px; text-align:center; color:#64748b;">Sin clientes asignados en este período.</td></tr>`;
+
+    const ordersTableRows = orders.length > 0 ? orders.map(o => {
+      const isCanceled = o.status === 'CANCELADO';
+      const bal = Math.max(0, Math.round(((parseFloat(o.total_amount) || 0) - (parseFloat(o.total_paid) || 0)) * 100) / 100);
+      const itemsStr = (o.items || []).map(it => `${it.quantity}x ${it.product_name}`).join(', ') || 'Pedido';
+      return `
+        <tr style="border-bottom:1px solid #f1f5f9; ${isCanceled ? 'color:#94a3b8; text-decoration:line-through;' : ''}">
+          <td style="padding:6px; white-space:nowrap;"><strong>${UI.formatDate(o.delivery_date)}</strong><div style="font-size:9px; color:#64748b;">#${o.order_number}</div></td>
+          <td style="padding:6px; font-weight:600;">${o.customer_name}</td>
+          <td style="padding:6px; font-size:10px;">${itemsStr}</td>
+          <td style="padding:6px; text-align:right; font-weight:600;">${UI.formatCurrency(o.total_amount)}</td>
+          <td style="padding:6px; text-align:right; font-weight:700; color:${!isCanceled && bal > 0.01 ? '#dc2626' : '#059669'};">${isCanceled ? 'Cancelado' : UI.formatCurrency(bal)}</td>
+          <td style="padding:6px; text-align:right; font-weight:700; color:#1d4ed8;">${isCanceled ? '—' : UI.formatCurrency(o.order_commission || 0)}</td>
+        </tr>
+      `;
+    }).join('') : `<tr><td colspan="6" style="padding:12px; text-align:center; color:#64748b;">Sin ventas registradas en este período.</td></tr>`;
+
+    el.innerHTML = `
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; border-bottom:2px solid #0d9488; padding-bottom:12px; margin-bottom:14px;">
+        <div>
+          <div style="font-size:20px; font-weight:800; color:#0f766e;">${bName.toUpperCase()}</div>
+          <div style="font-size:12px; color:#475569;">${bSub}</div>
+          <div style="font-size:11px; color:#64748b; margin-top:2px;">Tel: ${bPhone}${bAddress ? ' • ' + bAddress : ''}</div>
+        </div>
+        <div style="text-align:right;">
+          <div style="font-size:13px; font-weight:800; color:#1e3a8a;">ESTADO DE CUENTA — ASOCIACIÓN</div>
+          <div style="font-size:11px; color:#475569; margin-top:2px;"><strong>Período:</strong> ${ctx.periodLabel}</div>
+          <div style="font-size:11px; color:#64748b;"><strong>Emitido:</strong> ${issuedDate}</div>
+        </div>
+      </div>
+
+      <div style="background:#eff6ff; border:1px solid #bfdbfe; border-radius:6px; padding:10px 12px; margin-bottom:14px; display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px; font-size:12px;">
+        <div>
+          <div style="font-size:10px; color:#1e40af; text-transform:uppercase; font-weight:700;">Asociación</div>
+          <div style="font-size:16px; font-weight:800; color:#1e3a8a;">${a.name}</div>
+          <div style="font-size:11px; color:#1e40af;">${a.contact_name ? `Contacto: ${a.contact_name} • ` : ''}${a.phone || 'Sin teléfono'}${a.email ? ' • ' + a.email : ''}</div>
+        </div>
+        <div style="text-align:right;">
+          <div style="font-size:10px; color:#1e40af; text-transform:uppercase; font-weight:700;">Retribución Acordada</div>
+          <div style="font-size:18px; font-weight:800; color:#1d4ed8;">${a.commission_pct}%</div>
+          <div style="font-size:10px; color:#475569;">${sum.total_clients || 0} cliente(s) asociados</div>
+        </div>
+      </div>
+
+      <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap:8px; margin-bottom:14px; text-align:center;">
+        <div style="border:1px solid #e2e8f0; border-radius:6px; padding:8px;">
+          <div style="font-size:10px; color:#64748b; text-transform:uppercase; font-weight:700;">Ventas Totales</div>
+          <div style="font-size:15px; font-weight:800; color:#0f172a;">${UI.formatCurrency(sum.total_purchases || 0)}</div>
+          <div style="font-size:9px; color:#64748b;">${sum.total_orders || 0} pedido(s)</div>
+        </div>
+        <div style="border:1px solid #93c5fd; background:#eff6ff; border-radius:6px; padding:8px;">
+          <div style="font-size:10px; color:#1e40af; text-transform:uppercase; font-weight:700;">Retribución (${a.commission_pct}%)</div>
+          <div style="font-size:15px; font-weight:800; color:#1d4ed8;">${UI.formatCurrency(sum.total_commission_amount || 0)}</div>
+          <div style="font-size:9px; color:#1e40af;">A favor de Asociación</div>
+        </div>
+        <div style="border:1px solid #a7f3d0; background:#ecfdf5; border-radius:6px; padding:8px;">
+          <div style="font-size:10px; color:#065f46; text-transform:uppercase; font-weight:700;">Neto Panadería</div>
+          <div style="font-size:15px; font-weight:800; color:#059669;">${UI.formatCurrency(sum.net_bakery_amount || 0)}</div>
+          <div style="font-size:9px; color:#065f46;">Abonado: ${UI.formatCurrency(sum.total_paid || 0)}</div>
+        </div>
+        <div style="border:1px solid ${(sum.pending_balance || 0) > 0.01 ? '#fecaca' : '#a7f3d0'}; background:${(sum.pending_balance || 0) > 0.01 ? '#fef2f2' : '#ecfdf5'}; border-radius:6px; padding:8px;">
+          <div style="font-size:10px; color:${(sum.pending_balance || 0) > 0.01 ? '#991b1b' : '#065f46'}; text-transform:uppercase; font-weight:700;">Saldo Clientes</div>
+          <div style="font-size:15px; font-weight:800; color:${(sum.pending_balance || 0) > 0.01 ? '#dc2626' : '#059669'};">${UI.formatCurrency(sum.pending_balance || 0)}</div>
+          <div style="font-size:9px; color:#64748b;">${sum.clients_with_debt || 0} con saldo</div>
+        </div>
+      </div>
+
+      <div style="font-size:12px; font-weight:800; color:#0f172a; text-transform:uppercase; margin-bottom:6px; border-bottom:1px solid #cbd5e1; padding-bottom:4px;">
+        Resumen por Cliente de la Asociación (${clients.length})
+      </div>
+      <table style="width:100%; border-collapse:collapse; font-size:11px; margin-bottom:14px;">
+        <thead>
+          <tr style="background:#f8fafc; border-bottom:2px solid #cbd5e1; color:#334155;">
+            <th style="padding:6px; text-align:left;">Cliente</th>
+            <th style="padding:6px; text-align:center;">Compras</th>
+            <th style="padding:6px; text-align:right;">Total Comprado</th>
+            <th style="padding:6px; text-align:right;">Abonado</th>
+            <th style="padding:6px; text-align:right;">Saldo</th>
+            <th style="padding:6px; text-align:right;">Retribución</th>
+          </tr>
+        </thead>
+        <tbody>${clientsTableRows}</tbody>
+      </table>
+
+      <div style="font-size:12px; font-weight:800; color:#0f172a; text-transform:uppercase; margin-bottom:6px; border-bottom:1px solid #cbd5e1; padding-bottom:4px;">
+        Detalle de Ventas por Fecha (${orders.length})
+      </div>
+      <table style="width:100%; border-collapse:collapse; font-size:10px;">
+        <thead>
+          <tr style="background:#f8fafc; border-bottom:2px solid #cbd5e1; color:#334155;">
+            <th style="padding:6px; text-align:left;">Fecha / Pedido</th>
+            <th style="padding:6px; text-align:left;">Cliente</th>
+            <th style="padding:6px; text-align:left;">Productos</th>
+            <th style="padding:6px; text-align:right;">Total</th>
+            <th style="padding:6px; text-align:right;">Saldo</th>
+            <th style="padding:6px; text-align:right;">Retribución</th>
+          </tr>
+        </thead>
+        <tbody>${ordersTableRows}</tbody>
+      </table>
+
+      <div style="margin-top:18px; padding-top:10px; border-top:1px dashed #cbd5e1; text-align:center; font-size:11px; color:#64748b;">
+        <div>${bFooter}</div>
+        <div style="font-size:10px; margin-top:3px;">Liquidación generada por ${bName} el ${issuedDate}</div>
+      </div>
+    `;
+    return;
+  }
+
   // MODO RESUMEN GENERAL / LIQUIDACIÓN DE ASOCIACIÓN
   const summary = ctx.summary || {};
   const list = ctx.customers || [];
@@ -1929,6 +2563,31 @@ SALDO PENDIENTE: ${UI.formatCurrency(c.pending_balance)}
 ${bFooter}`;
   }
 
+  if (ctx.mode === 'association') {
+    const a = ctx.association;
+    const sum = ctx.summary || {};
+    const clients = ctx.clients || [];
+    const clientsLines = clients.filter(c => c.total_orders > 0).map(c =>
+      `  • ${c.name}: ${c.total_orders} compra(s) | Ventas ${UI.formatCurrency(c.total_purchases)} | Saldo ${UI.formatCurrency(c.pending_balance)} | Retrib. (${c.effective_commission_pct}%): ${UI.formatCurrency(c.association_commission_amount)}`
+    ).join('\n');
+
+    return `ESTADO DE CUENTA Y LIQUIDACIÓN — ASOCIACIÓN
+${bName.toUpperCase()}
+Asociación: ${a.name}${a.contact_name ? ` (${a.contact_name})` : ''}
+Período: ${ctx.periodLabel}
+Retribución acordada: ${a.commission_pct}%
+--------------------------------------------------
+Compras de clientes: ${sum.total_orders || 0} (${sum.active_clients || 0} clientes activos)
+Ventas totales: ${UI.formatCurrency(sum.total_purchases || 0)}
+RETRIBUCIÓN A ASOCIACIÓN (${a.commission_pct}%): ${UI.formatCurrency(sum.total_commission_amount || 0)}
+Neto Panadería: ${UI.formatCurrency(sum.net_bakery_amount || 0)}
+Abonado por clientes: ${UI.formatCurrency(sum.total_paid || 0)}
+Saldo pendiente clientes: ${UI.formatCurrency(sum.pending_balance || 0)}
+--------------------------------------------------${clientsLines ? `\nDETALLE POR CLIENTE:\n${clientsLines}` : '\nSin compras registradas en este período.'}
+
+${bFooter}`;
+  }
+
   const sum = ctx.summary || {};
   return `RESUMEN DE ESTADOS DE CUENTA — ${bName.toUpperCase()}
 Período: ${ctx.periodLabel}
@@ -1981,7 +2640,9 @@ async function generateStatementPDF() {
     heightLeft -= usableHeight;
   }
 
-  const rawName = ctx.mode === 'customer' ? (ctx.customer.name || 'Cliente') : 'Resumen-Cuentas';
+  const rawName = ctx.mode === 'customer'
+    ? (ctx.customer.name || 'Cliente')
+    : (ctx.mode === 'association' ? `Asociacion-${ctx.association.name || 'Asociacion'}` : 'Resumen-Cuentas');
   const safeName = rawName.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9_-]+/g, '-');
   const todayStr = new Date().toISOString().split('T')[0];
   const fileName = `Estado-Cuenta-${safeName}-${todayStr}.pdf`;
@@ -2053,16 +2714,22 @@ async function shareStatementEmail() {
   let bName = s.bakery_name || 'Dulce Menta';
   if (bName.includes('—')) bName = bName.split('—')[0].trim();
 
-  let email = ctx.mode === 'customer' ? (ctx.customer.email || '') : '';
+  let email = ctx.mode === 'customer'
+    ? (ctx.customer.email || '')
+    : (ctx.mode === 'association' ? (ctx.association.email || '') : '');
   if (!email) {
     email = prompt('Introduce el correo electrónico del destinatario para enviar el estado de cuenta:', '') || '';
     if (!email.trim()) return;
   }
 
-  const recipientName = ctx.mode === 'customer' ? ctx.customer.name : 'Asociación / Administración';
+  const recipientName = ctx.mode === 'customer'
+    ? ctx.customer.name
+    : (ctx.mode === 'association' ? ctx.association.name : 'Asociación / Administración');
   const subject = ctx.mode === 'customer'
     ? `Estado de Cuenta (${ctx.periodLabel}) — ${ctx.customer.name} — ${bName}`
-    : `Resumen de Cuentas (${ctx.periodLabel}) — ${bName}`;
+    : (ctx.mode === 'association'
+      ? `Estado de Cuenta y Liquidación (${ctx.periodLabel}) — ${ctx.association.name} — ${bName}`
+      : `Resumen de Cuentas (${ctx.periodLabel}) — ${bName}`);
   const plainText = buildStatementPlainText(ctx);
 
   const btn = document.getElementById('btn-share-statement-email');
@@ -2129,7 +2796,9 @@ async function shareStatementWhatsApp() {
   const ctx = activeStatementContext;
   if (!ctx) return;
 
-  let phone = ctx.mode === 'customer' ? (ctx.customer.phone || '') : '';
+  let phone = ctx.mode === 'customer'
+    ? (ctx.customer.phone || '')
+    : (ctx.mode === 'association' ? (ctx.association.phone || '') : '');
   if (!phone) {
     phone = prompt('Introduce el número de WhatsApp del destinatario (ej: +506 8888-0000):', '') || '';
     if (!phone.trim()) return;
@@ -2276,17 +2945,29 @@ function openEditCustomerModal(customerId) {
   document.getElementById('cust-address-input').value = customer.address || '';
   document.getElementById('cust-notes-input').value = customer.notes || '';
 
+  populateAssociationSelects();
   const typeSel = document.getElementById('cust-client-type-select');
+  const assocSel = document.getElementById('cust-association-select');
   const assocNameEl = document.getElementById('cust-association-name-input');
   const assocPctEl = document.getElementById('cust-association-pct-input');
   if (typeSel) typeSel.value = customer.client_type || 'VENTA_DIRECTA';
+  if (assocSel) {
+    if (customer.association_id) {
+      assocSel.value = String(customer.association_id);
+    } else if (customer.association_name) {
+      const match = (AppState.associations || []).find(a => (a.name || '').trim().toLowerCase() === customer.association_name.trim().toLowerCase());
+      assocSel.value = match ? String(match.id) : '';
+    } else {
+      assocSel.value = '';
+    }
+  }
   if (assocNameEl) assocNameEl.value = customer.association_name || '';
   if (assocPctEl) {
     assocPctEl.value = (customer.association_commission_pct !== null && customer.association_commission_pct !== undefined && customer.association_commission_pct !== '')
       ? customer.association_commission_pct
       : '';
-    assocPctEl.placeholder = `Defecto: ${getDefaultAssociationPct()}`;
   }
+  onCustomerAssociationSelectChange();
   toggleCustomerAssociationFields();
 
   UI.openModal('modal-new-customer');
@@ -3626,14 +4307,17 @@ function openNewCustomerModal(selectForOrder = false) {
   document.getElementById('btn-save-customer').innerHTML = '<i class="ti ti-check"></i> Guardar Cliente';
   document.getElementById('form-new-customer').dataset.selectForOrder = selectForOrder ? 'true' : 'false';
 
+  populateAssociationSelects();
   const typeSel = document.getElementById('cust-client-type-select');
+  const assocSel = document.getElementById('cust-association-select');
   const assocNameEl = document.getElementById('cust-association-name-input');
   const assocPctEl = document.getElementById('cust-association-pct-input');
   if (typeSel) typeSel.value = 'VENTA_DIRECTA';
+  if (assocSel) assocSel.value = '';
   if (assocNameEl) assocNameEl.value = '';
   if (assocPctEl) {
     assocPctEl.value = '';
-    assocPctEl.placeholder = `Defecto: ${getDefaultAssociationPct()}`;
+    assocPctEl.placeholder = `Defecto: ${getDefaultAssociationPct()}%`;
   }
   toggleCustomerAssociationFields();
 
@@ -3649,7 +4333,12 @@ async function submitNewCustomer(e) {
   const address = document.getElementById('cust-address-input').value;
   const notes = document.getElementById('cust-notes-input').value;
   const clientType = document.getElementById('cust-client-type-select')?.value || 'VENTA_DIRECTA';
-  const associationName = document.getElementById('cust-association-name-input')?.value || '';
+  const assocSel = document.getElementById('cust-association-select');
+  const associationId = (clientType === 'ASOCIACION' && assocSel && assocSel.value) ? Number(assocSel.value) : null;
+  const selectedAssoc = associationId ? (AppState.associations || []).find(a => String(a.id) === String(associationId)) : null;
+  const associationName = clientType === 'ASOCIACION'
+    ? (selectedAssoc ? selectedAssoc.name : (document.getElementById('cust-association-name-input')?.value || ''))
+    : '';
   const associationPctRaw = document.getElementById('cust-association-pct-input')?.value;
   const associationCommissionPct = (clientType === 'ASOCIACION' && associationPctRaw !== '' && associationPctRaw !== undefined)
     ? parseFloat(associationPctRaw)
@@ -3663,7 +4352,8 @@ async function submitNewCustomer(e) {
     address,
     notes,
     client_type: clientType,
-    association_name: clientType === 'ASOCIACION' ? associationName : '',
+    association_id: associationId,
+    association_name: associationName,
     association_commission_pct: associationCommissionPct
   };
 
@@ -3683,12 +4373,14 @@ async function submitNewCustomer(e) {
     }
 
     UI.closeModal('modal-new-customer');
-    await refreshCustomersState();
+    await Promise.all([refreshAssociationsState(), refreshCustomersState()]);
     populateOrdersCustomerFilter();
     populateCustomerStatusSelect();
+    populateAssociationSelects();
 
     if (AppState.currentView === 'customers') {
       renderCustomersList();
+      renderAssociationsList();
       if (activeCustomersSubTab === 'status') loadCustomerStatusReport();
     }
   } catch (err) {
