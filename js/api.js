@@ -1487,6 +1487,283 @@ const API = {
     return { message: `Pedido #${o.order_number} eliminado con éxito` };
   },
 
+  // ── Facturación ──────────────────────────────────────────────────
+  async getNextInvoiceNumber() {
+    const [settings, invoices] = await Promise.all([this.getSettings(), DB.getList('invoices')]);
+    const prefix = (settings && settings.invoice_prefix && String(settings.invoice_prefix).trim())
+      ? String(settings.invoice_prefix).trim().toUpperCase()
+      : 'FAC';
+    const configuredNext = (settings && parseInt(settings.invoice_next_consecutive, 10)) || 1;
+    const maxNum = invoices.reduce((m, inv) => Math.max(m, parseInt(inv.consecutive_num, 10) || 0), 0);
+    const nextConsecutive = Math.max(configuredNext, maxNum + 1);
+    const year = new Date().getFullYear();
+    return {
+      prefix,
+      next_consecutive: nextConsecutive,
+      preview_number: `${prefix}-${year}-${String(nextConsecutive).padStart(4, '0')}`
+    };
+  },
+  async getPendingOrdersForInvoice(params = {}) {
+    const { recipient_type, customer_id, association_id, start_date, end_date, include_invoiced } = params || {};
+    const [customers, associations, allOrders, allItems, allProducts, invoices] = await Promise.all([
+      DB.getList('customers'),
+      DB.getList('associations'),
+      DB.getList('orders'),
+      DB.getList('order_items'),
+      DB.getList('products'),
+      DB.getList('invoices')
+    ]);
+
+    const invoicedMap = {};
+    invoices.filter(inv => inv.payment_status !== 'ANULADA').forEach(inv => {
+      (inv.order_ids || []).forEach(oid => {
+        invoicedMap[String(oid)] = { invoice_id: inv.id, invoice_number: inv.invoice_number };
+      });
+    });
+
+    let targetIds = new Set();
+    let recipient = null;
+
+    if (recipient_type === 'ASOCIACION') {
+      if (!association_id) return { recipient: null, orders: [] };
+      const assoc = associations.find(a => String(a.id) === String(association_id));
+      if (!assoc) throw new Error('Asociación no encontrada');
+      recipient = {
+        type: 'ASOCIACION',
+        id: assoc.id,
+        name: assoc.name,
+        contact_name: assoc.contact_name || '',
+        phone: assoc.phone || '',
+        email: assoc.email || '',
+        address: '',
+        commission_pct: parseFloat(assoc.commission_pct) || 0
+      };
+      customers.forEach(c => {
+        if ((c.client_type || 'VENTA_DIRECTA') === 'ASOCIACION' &&
+           ((c.association_id !== null && c.association_id !== undefined && String(c.association_id) === String(association_id)) ||
+            (!c.association_id && c.association_name && c.association_name.trim().toLowerCase() === (assoc.name || '').trim().toLowerCase()))) {
+          targetIds.add(String(c.id));
+        }
+      });
+    } else {
+      if (!customer_id) return { recipient: null, orders: [] };
+      const cust = customers.find(c => String(c.id) === String(customer_id));
+      if (!cust) throw new Error('Cliente no encontrado');
+      recipient = {
+        type: 'CLIENTE',
+        id: cust.id,
+        name: cust.name,
+        phone: cust.phone || '',
+        email: cust.email || '',
+        address: cust.address || '',
+        client_type: cust.client_type || 'VENTA_DIRECTA',
+        association_id: cust.association_id || null,
+        association_name: cust.association_name || '',
+        commission_pct: 0
+      };
+      targetIds.add(String(cust.id));
+    }
+
+    let orders = allOrders.filter(o => {
+      if (o.status === 'CANCELADO') return false;
+      if (!targetIds.has(String(o.customer_id))) return false;
+      const d = o.delivery_date || '';
+      if (start_date && end_date) return d >= start_date && d <= end_date;
+      if (start_date) return d >= start_date;
+      if (end_date) return d <= end_date;
+      return true;
+    }).map(o => {
+      const cust = customers.find(c => String(c.id) === String(o.customer_id));
+      const items = allItems.filter(it => String(it.order_id) === String(o.id)).map(it => {
+        const prod = allProducts.find(p => String(p.id) === String(it.product_id));
+        return { ...it, product_name: prod ? prod.name : '—' };
+      });
+      const invInfo = invoicedMap[String(o.id)] || null;
+      return {
+        ...o,
+        pending_balance: Math.round(((parseFloat(o.total_amount) || 0) - (parseFloat(o.total_paid) || 0)) * 100) / 100,
+        customer_name: cust ? cust.name : '—',
+        customer_phone: cust ? (cust.phone || '') : '',
+        items,
+        already_invoiced: Boolean(invInfo),
+        invoice_id: invInfo ? invInfo.invoice_id : null,
+        invoice_number: invInfo ? invInfo.invoice_number : null
+      };
+    });
+
+    orders.sort((a, b) => (b.delivery_date || '').localeCompare(a.delivery_date || '') || b.id - a.id);
+    if (String(include_invoiced) !== 'true') {
+      orders = orders.filter(o => !o.already_invoiced);
+    }
+
+    return { recipient, orders };
+  },
+  async getInvoices(params = {}) {
+    const { recipient_type, payment_status, customer_id, association_id, period, start_date, end_date, search } = params || {};
+    const today = DB.today();
+    const [allInvoices, nextMeta] = await Promise.all([DB.getList('invoices'), this.getNextInvoiceNumber()]);
+
+    let rows = allInvoices.filter(inv => {
+      if (recipient_type && recipient_type !== 'all' && inv.recipient_type !== recipient_type) return false;
+      if (payment_status && payment_status !== 'all' && inv.payment_status !== payment_status) return false;
+      if (customer_id && String(inv.customer_id) !== String(customer_id)) return false;
+      if (association_id && String(inv.association_id) !== String(association_id)) return false;
+      const d = inv.issue_date || '';
+      if (start_date && end_date) return d >= start_date && d <= end_date;
+      if (start_date) return d >= start_date;
+      if (end_date) return d <= end_date;
+      if (period === 'today') return d === today;
+      if (period === 'week') return d >= DB.dayOffset(-7);
+      if (period === 'month') {
+        const now = new Date();
+        const y = now.getFullYear(), m = now.getMonth() + 1;
+        const firstDay = `${y}-${String(m).padStart(2, '0')}-01`;
+        const lastDay = `${y}-${String(m).padStart(2, '0')}-${String(new Date(y, m, 0).getDate()).padStart(2, '0')}`;
+        return d >= firstDay && d <= lastDay;
+      }
+      return true;
+    });
+
+    if (search && search.trim()) {
+      const q = search.trim().toLowerCase();
+      rows = rows.filter(inv =>
+        (inv.invoice_number || '').toLowerCase().includes(q) ||
+        (inv.recipient_name || '').toLowerCase().includes(q) ||
+        (inv.recipient_email || '').toLowerCase().includes(q) ||
+        (inv.recipient_phone || '').toLowerCase().includes(q)
+      );
+    }
+
+    rows.sort((a, b) => (b.consecutive_num || 0) - (a.consecutive_num || 0) || b.id - a.id);
+
+    const active = rows.filter(r => r.payment_status !== 'ANULADA');
+    const summary = {
+      total_invoices: rows.length,
+      active_invoices: active.length,
+      paid_invoices: active.filter(r => r.payment_status === 'PAGADA').length,
+      pending_invoices: active.filter(r => r.payment_status !== 'PAGADA').length,
+      total_billed: Math.round(active.reduce((s, r) => s + (parseFloat(r.total_amount) || 0), 0) * 100) / 100,
+      total_paid: Math.round(active.reduce((s, r) => s + (parseFloat(r.total_paid) || 0), 0) * 100) / 100,
+      total_balance_due: Math.round(active.reduce((s, r) => s + Math.max(0, parseFloat(r.balance_due) || 0), 0) * 100) / 100,
+      next_invoice_number: nextMeta.preview_number,
+      next_consecutive: nextMeta.next_consecutive,
+      invoice_prefix: nextMeta.prefix
+    };
+
+    return { summary, invoices: rows };
+  },
+  async getInvoice(id) {
+    const all = await DB.getList('invoices');
+    const inv = all.find(x => String(x.id) === String(id));
+    if (!inv) throw new Error('Factura no encontrada');
+    return inv;
+  },
+  async createInvoice(data) {
+    if (!data.recipient_name || !data.recipient_name.trim()) throw new Error('El nombre del destinatario es obligatorio');
+    if (!Array.isArray(data.items) || data.items.length === 0) throw new Error('Debe seleccionar al menos un pedido o detalle para facturar');
+
+    const [allInvoices, meta, curSettings] = await Promise.all([
+      DB.getList('invoices'),
+      this.getNextInvoiceNumber(),
+      this.getSettings()
+    ]);
+
+    const rType = data.recipient_type === 'ASOCIACION' ? 'ASOCIACION' : 'CLIENTE';
+    const subtotal = Math.round(data.items.reduce((s, it) => s + (parseFloat(it.subtotal) || 0), 0) * 100) / 100;
+    const discount = Math.max(0, Math.round((parseFloat(data.discount_amount) || 0) * 100) / 100);
+    const commPct = rType === 'ASOCIACION' ? Math.max(0, parseFloat(data.commission_pct) || 0) : 0;
+    const commAmt = rType === 'ASOCIACION' ? Math.round(subtotal * (commPct / 100) * 100) / 100 : 0;
+    const deductComm = rType === 'ASOCIACION' && Boolean(data.deduct_commission);
+
+    const taxableBase = Math.max(0, subtotal - discount - (deductComm ? commAmt : 0));
+    const tPct = Math.max(0, parseFloat(data.tax_pct) || 0);
+    const tAmt = Math.round(taxableBase * (tPct / 100) * 100) / 100;
+    const totalAmount = Math.round((taxableBase + tAmt) * 100) / 100;
+    const paidAmt = Math.max(0, Math.round((parseFloat(data.total_paid) || 0) * 100) / 100);
+    const balanceDue = Math.max(0, Math.round((totalAmount - paidAmt) * 100) / 100);
+
+    let payStatus = 'PENDIENTE';
+    if (balanceDue <= 0.01 && totalAmount > 0) payStatus = 'PAGADA';
+    else if (paidAmt > 0) payStatus = 'ABONO_PARCIAL';
+
+    const newInv = {
+      id: nextId(allInvoices),
+      invoice_number: meta.preview_number,
+      consecutive_num: meta.next_consecutive,
+      recipient_type: rType,
+      customer_id: data.customer_id ? Number(data.customer_id) : null,
+      association_id: data.association_id ? Number(data.association_id) : null,
+      recipient_name: data.recipient_name.trim(),
+      recipient_tax_id: (data.recipient_tax_id || '').trim(),
+      recipient_phone: (data.recipient_phone || '').trim(),
+      recipient_email: (data.recipient_email || '').trim(),
+      recipient_address: (data.recipient_address || '').trim(),
+      issue_date: data.issue_date || DB.today(),
+      due_date: (data.due_date || '').trim(),
+      sale_condition: data.sale_condition || 'CONTADO',
+      payment_method: data.payment_method || 'SINPE_TRANSFERENCIA',
+      payment_status: payStatus,
+      subtotal,
+      discount_amount: discount,
+      commission_pct: commPct,
+      commission_amount: commAmt,
+      deduct_commission: deductComm,
+      tax_pct: tPct,
+      tax_amount: tAmt,
+      total_amount: totalAmount,
+      total_paid: paidAmt,
+      balance_due: balanceDue,
+      order_ids: Array.isArray(data.order_ids) ? data.order_ids : [],
+      items: data.items,
+      notes: (data.notes || '').trim(),
+      created_at: DB.now(),
+      updated_at: DB.now()
+    };
+
+    allInvoices.push(newInv);
+    await Promise.all([
+      DB.setList('invoices', allInvoices),
+      this.saveSettings({ ...(curSettings || {}), invoice_next_consecutive: String(meta.next_consecutive + 1) })
+    ]);
+    return newInv;
+  },
+  async updateInvoiceStatus(id, data) {
+    const valid = ['PENDIENTE', 'ABONO_PARCIAL', 'PAGADA', 'ANULADA'];
+    if (!valid.includes(data.payment_status)) throw new Error('Estado de factura no válido');
+    const all = await DB.getList('invoices');
+    const idx = all.findIndex(x => String(x.id) === String(id));
+    if (idx < 0) throw new Error('Factura no encontrada');
+    const cur = all[idx];
+    let newPaid = parseFloat(cur.total_paid) || 0;
+    let newBalance = parseFloat(cur.balance_due) || 0;
+    if (data.payment_status === 'PAGADA') {
+      newPaid = parseFloat(cur.total_amount) || 0;
+      newBalance = 0;
+    } else if (data.payment_status === 'ANULADA') {
+      newBalance = 0;
+    } else if (data.total_paid !== undefined) {
+      newPaid = Math.max(0, Math.round((parseFloat(data.total_paid) || 0) * 100) / 100);
+      newBalance = Math.max(0, Math.round(((parseFloat(cur.total_amount) || 0) - newPaid) * 100) / 100);
+    }
+    all[idx] = {
+      ...cur,
+      payment_status: data.payment_status,
+      total_paid: newPaid,
+      balance_due: newBalance,
+      payment_method: data.payment_method || cur.payment_method,
+      updated_at: DB.now()
+    };
+    await DB.setList('invoices', all);
+    return { message: `Factura #${all[idx].invoice_number} marcada como ${data.payment_status}`, invoice: all[idx] };
+  },
+  async deleteInvoice(id) {
+    const all = await DB.getList('invoices');
+    const inv = all.find(x => String(x.id) === String(id));
+    if (!inv) throw new Error('Factura no encontrada');
+    await DB.setList('invoices', all.filter(x => String(x.id) !== String(id)));
+    return { message: `Factura #${inv.invoice_number} eliminada con éxito` };
+  },
+
   // ── Pagos ────────────────────────────────────────────────────────
   async addPayment(data) {
     const { order_id, amount, payment_method, reference, notes } = data;
