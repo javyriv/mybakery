@@ -66,6 +66,16 @@ const API = {
   }),
   getProductionHistory: () => API.request('/production/history'),
 
+  // Asociaciones
+  getAssociations: () => API.request('/associations'),
+  createAssociation: (data) => API.request('/associations', { method: 'POST', body: JSON.stringify(data) }),
+  updateAssociation: (id, data) => API.request(`/associations/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  deleteAssociation: (id) => API.request(`/associations/${id}`, { method: 'DELETE' }),
+  getAssociationStatement: (id, params = {}) => {
+    const qs = new URLSearchParams(params).toString();
+    return API.request(`/associations/${id}/statement${qs ? '?' + qs : ''}`);
+  },
+
   // Clientes
   getCustomers: () => API.request('/customers'),
   getCustomer: (id) => API.request(`/customers/${id}`),

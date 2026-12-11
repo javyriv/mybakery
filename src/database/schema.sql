@@ -55,6 +55,18 @@ CREATE TABLE IF NOT EXISTS recipes (
     FOREIGN KEY (ingredient_id) REFERENCES ingredients(id) ON DELETE RESTRICT
 );
 
+CREATE TABLE IF NOT EXISTS associations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    contact_name TEXT DEFAULT '',
+    phone TEXT DEFAULT '',
+    email TEXT DEFAULT '',
+    commission_pct REAL NOT NULL DEFAULT 10,
+    notes TEXT DEFAULT '',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
 CREATE TABLE IF NOT EXISTS customers (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL,
@@ -63,10 +75,12 @@ CREATE TABLE IF NOT EXISTS customers (
     address TEXT,
     notes TEXT,
     client_type TEXT NOT NULL DEFAULT 'VENTA_DIRECTA',
+    association_id INTEGER,
     association_name TEXT DEFAULT '',
     association_commission_pct REAL,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (association_id) REFERENCES associations(id) ON DELETE SET NULL
 );
 
 CREATE TABLE IF NOT EXISTS orders (

@@ -14,13 +14,20 @@ function getDefaultAssociationCommissionPct() {
     return 10;
 }
 
-function resolveClientCommissionPct(customer, defaultPct) {
+function resolveClientCommissionPct(customer, defaultPct, assocMap = {}) {
     const cType = customer.client_type || 'VENTA_DIRECTA';
     if (cType !== 'ASOCIACION') return 0;
+    // 1. Override propio del cliente si fue especificado
     if (customer.association_commission_pct !== null && customer.association_commission_pct !== undefined && customer.association_commission_pct !== '') {
         const parsed = parseFloat(customer.association_commission_pct);
         if (!isNaN(parsed) && parsed >= 0) return parsed;
     }
+    // 2. Porcentaje de la asociación vinculada
+    if (customer.association_id && assocMap[String(customer.association_id)]) {
+        const aPct = parseFloat(assocMap[String(customer.association_id)].commission_pct);
+        if (!isNaN(aPct) && aPct >= 0) return aPct;
+    }
+    // 3. Porcentaje global por defecto
     return defaultPct;
 }
 
@@ -28,6 +35,10 @@ function resolveClientCommissionPct(customer, defaultPct) {
 router.get('/', (req, res) => {
     try {
         const defaultAssocPct = getDefaultAssociationCommissionPct();
+        const assocRows = query('SELECT * FROM associations');
+        const assocMap = {};
+        for (const a of assocRows) assocMap[String(a.id)] = a;
+
         const customers = query(`
             SELECT 
                 c.id,
@@ -37,6 +48,7 @@ router.get('/', (req, res) => {
                 c.address,
                 c.notes,
                 COALESCE(c.client_type, 'VENTA_DIRECTA') as client_type,
+                c.association_id,
                 COALESCE(c.association_name, '') as association_name,
                 c.association_commission_pct,
                 c.created_at,
@@ -49,10 +61,15 @@ router.get('/', (req, res) => {
             GROUP BY c.id
             ORDER BY pending_balance DESC, c.name ASC
         `).map(c => {
-            const effectivePct = resolveClientCommissionPct(c, defaultAssocPct);
+            const linkedAssoc = c.association_id ? assocMap[String(c.association_id)] : null;
+            const resolvedAssocName = linkedAssoc ? linkedAssoc.name : (c.association_name || '');
+            const effectivePct = resolveClientCommissionPct(c, defaultAssocPct, assocMap);
             const commissionAmt = Math.round((c.total_purchases || 0) * (effectivePct / 100) * 100) / 100;
             return {
                 ...c,
+                association_name: resolvedAssocName,
+                association_phone: linkedAssoc ? linkedAssoc.phone : '',
+                association_email: linkedAssoc ? linkedAssoc.email : '',
                 effective_commission_pct: effectivePct,
                 association_commission_amount: commissionAmt,
                 net_bakery_amount: Math.round(((c.total_purchases || 0) - commissionAmt) * 100) / 100
@@ -65,11 +82,14 @@ router.get('/', (req, res) => {
     }
 });
 
-// Reporte de estatus / estado de cuenta de clientes filtrable por tiempo, mes, rango y clasificación
+// Reporte de estatus / estado de cuenta de clientes filtrable por tiempo, mes, rango, clasificación y asociación
 router.get('/report/status', (req, res) => {
     try {
-        const { customer_id, period, start_date, end_date, date, debt_filter, client_type } = req.query;
+        const { customer_id, period, start_date, end_date, date, debt_filter, client_type, association_id } = req.query;
         const defaultAssocPct = getDefaultAssociationCommissionPct();
+        const assocRows = query('SELECT * FROM associations');
+        const assocMap = {};
+        for (const a of assocRows) assocMap[String(a.id)] = a;
         const today = new Date().toISOString().split('T')[0];
 
         let dateClause = '';
@@ -120,7 +140,17 @@ router.get('/report/status', (req, res) => {
             customersSql += ' AND id = ?';
             custParams.push(customer_id);
         }
-        if (client_type && client_type !== 'all') {
+        if (association_id && association_id !== 'all') {
+            const targetAssoc = assocMap[String(association_id)];
+            customersSql += " AND COALESCE(client_type, 'VENTA_DIRECTA') = 'ASOCIACION'";
+            if (targetAssoc) {
+                customersSql += ' AND (association_id = ? OR (association_id IS NULL AND LOWER(TRIM(COALESCE(association_name, \'\'))) = LOWER(TRIM(?))))';
+                custParams.push(association_id, targetAssoc.name);
+            } else {
+                customersSql += ' AND association_id = ?';
+                custParams.push(association_id);
+            }
+        } else if (client_type && client_type !== 'all') {
             customersSql += " AND COALESCE(client_type, 'VENTA_DIRECTA') = ?";
             custParams.push(client_type);
         }
@@ -199,7 +229,9 @@ router.get('/report/status', (req, res) => {
         // Agrupar estadísticas por cliente
         let customerSummaries = customersList.map(c => {
             const cType = c.client_type || 'VENTA_DIRECTA';
-            const effectivePct = resolveClientCommissionPct(c, defaultAssocPct);
+            const linkedAssoc = c.association_id ? assocMap[String(c.association_id)] : null;
+            const resolvedAssocName = linkedAssoc ? linkedAssoc.name : (c.association_name || '');
+            const effectivePct = resolveClientCommissionPct(c, defaultAssocPct, assocMap);
             const cOrders = orders.filter(o => o.customer_id === c.id && o.status !== 'CANCELADO');
             const totalOrders = cOrders.length;
             const totalPurchases = Math.round(cOrders.reduce((s, o) => s + (o.total_amount || 0), 0) * 100) / 100;
@@ -227,7 +259,8 @@ router.get('/report/status', (req, res) => {
                 address: c.address,
                 notes: c.notes,
                 client_type: cType,
-                association_name: c.association_name || '',
+                association_id: c.association_id || null,
+                association_name: resolvedAssocName,
                 association_commission_pct: c.association_commission_pct,
                 effective_commission_pct: effectivePct,
                 association_commission_amount: associationCommissionAmount,
@@ -274,6 +307,10 @@ router.get('/report/status', (req, res) => {
             summary,
             customers: customerSummaries
         };
+
+        if (association_id && association_id !== 'all' && assocMap[String(association_id)]) {
+            response.selected_association = assocMap[String(association_id)];
+        }
 
         if (customer_id) {
             const selCust = customerSummaries[0] || null;
@@ -360,20 +397,27 @@ router.get('/:id', (req, res) => {
 // Crear cliente
 router.post('/', (req, res) => {
     try {
-        const { name, phone, email, address, notes, client_type, association_name, association_commission_pct } = req.body;
+        const { name, phone, email, address, notes, client_type, association_id, association_name, association_commission_pct } = req.body;
         if (!name || !name.trim()) {
             return res.status(400).json({ error: 'El nombre del cliente es obligatorio' });
         }
 
         const cType = client_type === 'ASOCIACION' ? 'ASOCIACION' : 'VENTA_DIRECTA';
-        const assocName = cType === 'ASOCIACION' && association_name ? association_name.trim() : '';
+        const assocId = (cType === 'ASOCIACION' && association_id !== undefined && association_id !== '' && association_id !== null)
+            ? Number(association_id)
+            : null;
+        let assocName = cType === 'ASOCIACION' && association_name ? association_name.trim() : '';
+        if (assocId) {
+            const linked = get('SELECT name FROM associations WHERE id = ?', [assocId]);
+            if (linked) assocName = linked.name;
+        }
         const assocPct = (cType === 'ASOCIACION' && association_commission_pct !== undefined && association_commission_pct !== '' && association_commission_pct !== null)
             ? parseFloat(association_commission_pct)
             : null;
 
         const result = run(`
-            INSERT INTO customers (name, phone, email, address, notes, client_type, association_name, association_commission_pct)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO customers (name, phone, email, address, notes, client_type, association_id, association_name, association_commission_pct)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         `, [
             name.trim(),
             phone ? phone.trim() : '',
@@ -381,6 +425,7 @@ router.post('/', (req, res) => {
             address ? address.trim() : '',
             notes ? notes.trim() : '',
             cType,
+            isNaN(assocId) ? null : assocId,
             assocName,
             isNaN(assocPct) ? null : assocPct
         ]);
@@ -397,7 +442,7 @@ router.post('/', (req, res) => {
 router.put('/:id', (req, res) => {
     try {
         const { id } = req.params;
-        const { name, phone, email, address, notes, client_type, association_name, association_commission_pct } = req.body;
+        const { name, phone, email, address, notes, client_type, association_id, association_name, association_commission_pct } = req.body;
 
         const current = get('SELECT * FROM customers WHERE id = ?', [id]);
         if (!current) {
@@ -408,9 +453,21 @@ router.put('/:id', (req, res) => {
             ? (client_type === 'ASOCIACION' ? 'ASOCIACION' : 'VENTA_DIRECTA')
             : (current.client_type || 'VENTA_DIRECTA');
 
-        const assocName = cType === 'ASOCIACION'
+        let assocId = current.association_id || null;
+        if (cType !== 'ASOCIACION') {
+            assocId = null;
+        } else if (association_id !== undefined) {
+            assocId = (association_id === '' || association_id === null) ? null : Number(association_id);
+            if (isNaN(assocId)) assocId = null;
+        }
+
+        let assocName = cType === 'ASOCIACION'
             ? (association_name !== undefined ? association_name.trim() : (current.association_name || ''))
             : '';
+        if (assocId) {
+            const linked = get('SELECT name FROM associations WHERE id = ?', [assocId]);
+            if (linked) assocName = linked.name;
+        }
 
         let assocPct = current.association_commission_pct;
         if (cType !== 'ASOCIACION') {
@@ -426,7 +483,7 @@ router.put('/:id', (req, res) => {
 
         run(`
             UPDATE customers
-            SET name = ?, phone = ?, email = ?, address = ?, notes = ?, client_type = ?, association_name = ?, association_commission_pct = ?, updated_at = CURRENT_TIMESTAMP
+            SET name = ?, phone = ?, email = ?, address = ?, notes = ?, client_type = ?, association_id = ?, association_name = ?, association_commission_pct = ?, updated_at = CURRENT_TIMESTAMP
             WHERE id = ?
         `, [
             name ? name.trim() : current.name,
@@ -435,6 +492,7 @@ router.put('/:id', (req, res) => {
             address !== undefined ? address.trim() : current.address,
             notes !== undefined ? notes.trim() : current.notes,
             cType,
+            assocId,
             assocName,
             assocPct,
             id

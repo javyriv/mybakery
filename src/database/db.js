@@ -1,4 +1,4 @@
-﻿const path = require('path');
+const path = require('path');
 const fs = require('fs');
 require('dotenv').config();
 
@@ -69,10 +69,28 @@ function getDb() {
 function applyIncrementalMigrations(db) {
     try {
         const tables = db.query("SELECT name FROM sqlite_master WHERE type='table'").map(t => t.name);
+        if (!tables.includes('associations')) {
+            db.exec(`
+                CREATE TABLE IF NOT EXISTS associations (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    name TEXT NOT NULL,
+                    contact_name TEXT DEFAULT '',
+                    phone TEXT DEFAULT '',
+                    email TEXT DEFAULT '',
+                    commission_pct REAL NOT NULL DEFAULT 10,
+                    notes TEXT DEFAULT '',
+                    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+                );
+            `);
+        }
         if (tables.includes('customers')) {
             const cols = db.query('PRAGMA table_info(customers)').map(c => c.name);
             if (!cols.includes('client_type')) {
                 db.exec("ALTER TABLE customers ADD COLUMN client_type TEXT NOT NULL DEFAULT 'VENTA_DIRECTA';");
+            }
+            if (!cols.includes('association_id')) {
+                db.exec("ALTER TABLE customers ADD COLUMN association_id INTEGER;");
             }
             if (!cols.includes('association_name')) {
                 db.exec("ALTER TABLE customers ADD COLUMN association_name TEXT DEFAULT '';");
@@ -88,7 +106,7 @@ function applyIncrementalMigrations(db) {
             }
         }
     } catch (migErr) {
-        console.warn('Advertencia en migración de clientes:', migErr.message);
+        console.warn('Advertencia en migración de clientes/asociaciones:', migErr.message);
     }
 }
 

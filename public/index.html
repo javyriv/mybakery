@@ -308,10 +308,13 @@
     <section id="view-customers" class="app-view" style="display:none;">
       <div class="card">
         <div class="card-header" style="flex-wrap:wrap; gap:8px;">
-          <div class="card-title"><i class="ti ti-users"></i> Clientes & Estado de Cuenta</div>
+          <div class="card-title"><i class="ti ti-users"></i> Clientes, Asociaciones & Estados de Cuenta</div>
           <div style="display:flex; gap:6px; flex-wrap:wrap;">
-            <button class="btn btn-secondary btn-sm" onclick="openAssociationPctQuickConfig()" title="Configurar el porcentaje de retribución por defecto para clientes de Asociación">
-              <i class="ti ti-percentage"></i> Retribución Asociación: <strong id="cust-default-assoc-pct-label">10%</strong>
+            <button class="btn btn-secondary btn-sm" onclick="openNewAssociationModal(false)" title="Registrar una nueva asociación con correo, WhatsApp y %">
+              <i class="ti ti-building-bank"></i> Nueva Asociación
+            </button>
+            <button class="btn btn-secondary btn-sm" onclick="openAssociationPctQuickConfig()" title="Configurar el porcentaje de retribución por defecto para asociaciones">
+              <i class="ti ti-percentage"></i> % Defecto: <strong id="cust-default-assoc-pct-label">10%</strong>
             </button>
             <button class="btn btn-primary btn-sm" onclick="openNewCustomerModal()"><i class="ti ti-plus"></i> Nuevo Cliente</button>
           </div>
@@ -320,6 +323,9 @@
         <div class="filter-tabs" style="margin-bottom:14px;">
           <button class="tab-chip active" id="cust-subtab-directory" onclick="switchCustomersSubTab('directory')">
             <i class="ti ti-address-book"></i> Directorio de Clientes
+          </button>
+          <button class="tab-chip" id="cust-subtab-associations" onclick="switchCustomersSubTab('associations')">
+            <i class="ti ti-building-bank"></i> Asociaciones
           </button>
           <button class="tab-chip" id="cust-subtab-status" onclick="switchCustomersSubTab('status')">
             <i class="ti ti-report-money"></i> Estatus & Estado de Cuenta
@@ -339,30 +345,47 @@
           <div id="customers-list-container"></div>
         </div>
 
-        <!-- SUB-VISTA 2: ESTATUS & ESTADO DE CUENTA DE CLIENTES -->
+        <!-- SUB-VISTA 2: GESTIÓN DE ASOCIACIONES -->
+        <div id="customers-subview-associations" style="display:none;">
+          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; justify-content:space-between; margin-bottom:12px;">
+            <input type="text" id="associations-search-input" class="form-control" style="flex:1; min-width:200px; min-height:38px; font-size:13px;" placeholder="🔍 Buscar asociación por nombre, contacto o correo..." oninput="renderAssociationsList()">
+            <button class="btn btn-primary btn-sm" onclick="openNewAssociationModal(false)" style="min-height:38px;">
+              <i class="ti ti-plus"></i> Agregar Asociación
+            </button>
+          </div>
+          <div id="associations-list-container"></div>
+        </div>
+
+        <!-- SUB-VISTA 3: ESTATUS & ESTADO DE CUENTA DE CLIENTES Y ASOCIACIONES -->
         <div id="customers-subview-status" style="display:none;">
-          <!-- Selector de cliente, clasificación y filtro rápido de deuda -->
+          <!-- Selector de cliente, asociación, clasificación y filtro rápido de deuda -->
           <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end; margin-bottom:12px;">
-            <div style="flex:1; min-width:200px;">
+            <div style="flex:1; min-width:190px;">
               <label class="form-label" style="font-size:12px; margin-bottom:4px;"><i class="ti ti-user-search"></i> Seleccionar Cliente</label>
-              <select id="cust-status-customer-select" class="form-control" style="min-height:40px; font-size:13px;" onchange="loadCustomerStatusReport()">
+              <select id="cust-status-customer-select" class="form-control" style="min-height:40px; font-size:13px;" onchange="onStatusCustomerSelectChange()">
                 <option value="">📊 Todos los Clientes (Resumen General)</option>
               </select>
             </div>
-            <div style="min-width:170px;">
+            <div style="flex:1; min-width:190px;">
+              <label class="form-label" style="font-size:12px; margin-bottom:4px;"><i class="ti ti-building-bank"></i> Estado de Cuenta de Asociación</label>
+              <select id="cust-status-association-filter" class="form-control" style="min-height:40px; font-size:13px;" onchange="onStatusAssociationSelectChange()">
+                <option value="all">🏢 Todas las Asociaciones</option>
+              </select>
+            </div>
+            <div style="min-width:160px;">
               <label class="form-label" style="font-size:12px; margin-bottom:4px;"><i class="ti ti-building"></i> Clasificación</label>
               <select id="cust-status-type-filter" class="form-control" style="min-height:40px; font-size:13px;" onchange="loadCustomerStatusReport()">
-                <option value="all">Todas las clasificaciones</option>
+                <option value="all">Todas</option>
                 <option value="VENTA_DIRECTA">🛍️ Venta Directa</option>
                 <option value="ASOCIACION">🏢 Asociación</option>
               </select>
             </div>
-            <div style="min-width:170px;">
+            <div style="min-width:160px;">
               <label class="form-label" style="font-size:12px; margin-bottom:4px;"><i class="ti ti-filter"></i> Estatus de Saldo</label>
               <select id="cust-status-debt-filter" class="form-control" style="min-height:40px; font-size:13px;" onchange="loadCustomerStatusReport()">
-                <option value="all">Todos los estatus</option>
-                <option value="with_debt">🔴 Solo con Saldo Pendiente</option>
-                <option value="paid">🟢 Solo Al Día / Pagados</option>
+                <option value="all">Todos</option>
+                <option value="with_debt">🔴 Con Saldo Pendiente</option>
+                <option value="paid">🟢 Al Día / Pagados</option>
               </select>
             </div>
           </div>
@@ -1110,21 +1133,27 @@
           </select>
         </div>
         <div id="cust-association-fields" style="display:none; background:var(--cream-100); border:1px solid var(--primary-200); border-radius:var(--radius-md); padding:10px 12px; margin-bottom:14px;">
-          <div style="font-size:12px; font-weight:700; color:var(--primary-900); margin-bottom:8px; display:flex; align-items:center; gap:5px;">
-            <i class="ti ti-building-bank"></i> Datos de Asociación & Retribución
+          <div style="font-size:12px; font-weight:700; color:var(--primary-900); margin-bottom:8px; display:flex; align-items:center; justify-content:space-between; gap:5px;">
+            <span><i class="ti ti-building-bank"></i> Asociación & Retribución</span>
+            <button type="button" class="btn btn-primary btn-sm" style="min-height:28px; padding:2px 8px; font-size:11px;" onclick="openNewAssociationModal(true)">
+              <i class="ti ti-plus"></i> Nueva Asociación
+            </button>
           </div>
-          <div style="display:grid; grid-template-columns: 1.3fr 0.7fr; gap:10px;">
+          <div style="display:grid; grid-template-columns: 1.4fr 0.6fr; gap:10px;">
             <div class="form-group" style="margin-bottom:0;">
-              <label class="form-label" style="font-size:12px;">Nombre de la Asociación</label>
-              <input type="text" id="cust-association-name-input" class="form-control" style="min-height:40px; font-size:13px;" placeholder="Ej: AsoEmpleados / ASE...">
+              <label class="form-label" style="font-size:12px;">Asociación a la que pertenece *</label>
+              <select id="cust-association-select" class="form-control" style="min-height:40px; font-size:13px;" onchange="onCustomerAssociationSelectChange()">
+                <option value="">-- Seleccionar Asociación --</option>
+              </select>
             </div>
             <div class="form-group" style="margin-bottom:0;">
-              <label class="form-label" style="font-size:12px;">% Retribución</label>
-              <input type="number" id="cust-association-pct-input" class="form-control" style="min-height:40px; font-size:13px;" min="0" max="100" step="0.1" placeholder="Ej: 10">
+              <label class="form-label" style="font-size:12px;">% Especial (opc.)</label>
+              <input type="number" id="cust-association-pct-input" class="form-control" style="min-height:40px; font-size:13px;" min="0" max="100" step="0.1" placeholder="Auto">
             </div>
           </div>
+          <input type="hidden" id="cust-association-name-input" value="">
           <div style="font-size:11px; color:var(--cream-600); margin-top:6px;">
-            Si dejas el porcentaje vacío, se aplicará automáticamente el porcentaje global configurado en Ajustes (<span id="cust-modal-default-pct-hint">10%</span>).
+            Si dejas "% Especial" vacío, se aplicará automáticamente el porcentaje de la asociación elegida (o el global <span id="cust-modal-default-pct-hint">10%</span>).
           </div>
         </div>
         <div class="form-group">
@@ -1141,6 +1170,61 @@
           </button>
           <button type="submit" id="btn-save-customer" class="btn btn-primary btn-block">
             <i class="ti ti-check"></i> Guardar Cliente
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: NUEVA / EDITAR ASOCIACIÓN -->
+  <div id="modal-association" class="modal-overlay" style="z-index: 165;">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <div class="modal-title" id="modal-association-title"><i class="ti ti-building-bank"></i> Nueva Asociación</div>
+        <button class="btn-close-modal" onclick="closeModal('modal-association')">&times;</button>
+      </div>
+      <form id="form-association" onsubmit="submitAssociation(event)">
+        <input type="hidden" id="assoc-edit-id">
+        <input type="hidden" id="assoc-from-customer" value="false">
+
+        <div class="form-group">
+          <label class="form-label">Nombre de la Asociación *</label>
+          <input type="text" id="assoc-name-input" class="form-control" required placeholder="Ej: ASEBAC, AsoEmpleados Costa Rica...">
+        </div>
+
+        <div style="display:grid; grid-template-columns: 1.3fr 0.7fr; gap:10px;">
+          <div class="form-group">
+            <label class="form-label">Persona de Contacto / Tesorería</label>
+            <input type="text" id="assoc-contact-input" class="form-control" placeholder="Ej: Laura Méndez">
+          </div>
+          <div class="form-group">
+            <label class="form-label">% Retribución Venta *</label>
+            <input type="number" id="assoc-pct-input" class="form-control" required min="0" max="100" step="0.1" value="10" placeholder="Ej: 10">
+          </div>
+        </div>
+
+        <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px;">
+          <div class="form-group">
+            <label class="form-label">Teléfono / WhatsApp *</label>
+            <input type="text" id="assoc-phone-input" class="form-control" placeholder="+506 8888-0000">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Correo Electrónico *</label>
+            <input type="email" id="assoc-email-input" class="form-control" placeholder="tesoreria@asociacion.com">
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">Notas / Fechas de Corte</label>
+          <input type="text" id="assoc-notes-input" class="form-control" placeholder="Ej: Liquidación quincenal los días 15 y 30...">
+        </div>
+
+        <div style="display:flex; gap:10px; margin-top:14px;">
+          <button type="button" class="btn btn-secondary btn-block" onclick="closeModal('modal-association')">
+            <i class="ti ti-x"></i> Cancelar
+          </button>
+          <button type="submit" id="btn-save-association" class="btn btn-primary btn-block">
+            <i class="ti ti-check"></i> Guardar Asociación
           </button>
         </div>
       </form>
@@ -1512,8 +1596,8 @@
   </div>
 
   <!-- SCRIPTS -->
-  <script src="js/api.js?v=12"></script>
-  <script src="js/ui.js?v=12"></script>
-  <script src="js/app.js?v=12"></script>
+  <script src="js/api.js?v=13"></script>
+  <script src="js/ui.js?v=13"></script>
+  <script src="js/app.js?v=13"></script>
 </body>
 </html>
