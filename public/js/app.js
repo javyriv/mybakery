@@ -2677,18 +2677,18 @@ async function generateStatementPDF() {
 
   const imgWidth = usableWidth;
   const imgHeight = (canvas.height * imgWidth) / canvas.width;
-  const imgData = canvas.toDataURL('image/png');
+  const imgData = canvas.toDataURL('image/jpeg', 0.88);
 
   let heightLeft = imgHeight;
   let position = margin;
 
-  pdf.addImage(imgData, 'PNG', margin, position, imgWidth, imgHeight);
+  pdf.addImage(imgData, 'JPEG', margin, position, imgWidth, imgHeight);
   heightLeft -= usableHeight;
 
   while (heightLeft > 1) {
     position = heightLeft - imgHeight + margin;
     pdf.addPage();
-    pdf.addImage(imgData, 'PNG', margin, position, imgWidth, imgHeight);
+    pdf.addImage(imgData, 'JPEG', margin, position, imgWidth, imgHeight);
     heightLeft -= usableHeight;
   }
 
@@ -2699,8 +2699,10 @@ async function generateStatementPDF() {
   const todayStr = new Date().toISOString().split('T')[0];
   const fileName = `Estado-Cuenta-${safeName}-${todayStr}.pdf`;
   const blob = pdf.output('blob');
+  const dataUri = pdf.output('datauristring');
+  const base64 = dataUri.includes(',') ? dataUri.split(',')[1] : dataUri;
 
-  return { pdf, blob, fileName };
+  return { pdf, blob, fileName, dataUri, base64 };
 }
 
 async function downloadStatementPDF() {
@@ -2787,62 +2789,39 @@ async function shareStatementEmail() {
 
   const btn = document.getElementById('btn-share-statement-email');
   const origHtml = btn ? btn.innerHTML : '';
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = '<i class="ti ti-loader ti-spin"></i> Generando PDF...';
+  }
 
-  // 1. Envío automático por EmailJS si está configurado
-  if (s.emailjs_service_id && s.emailjs_template_id && s.emailjs_public_key && typeof emailjs !== 'undefined') {
-    if (btn) {
-      btn.disabled = true;
-      btn.innerHTML = '<i class="ti ti-loader ti-spin"></i> Enviando...';
-    }
-    try {
-      const c = ctx.mode === 'customer' ? ctx.customer : null;
-      const templateParams = {
-        to_email: email.trim(),
-        email: email.trim(),
-        user_email: email.trim(),
-        recipient: email.trim(),
-        client_email: email.trim(),
-        to_name: recipientName,
-        user_name: recipientName,
-        customer_name: recipientName,
+  try {
+    const pdfRes = await generateStatementPDF();
+    const c = ctx.mode === 'customer' ? ctx.customer : null;
+    await sendDocumentEmailWithAttachment({
+      to: email.trim(),
+      recipientName,
+      subject,
+      plainText,
+      pdfRes,
+      docLabel: `Estado de Cuenta (${ctx.periodLabel})`,
+      btn,
+      extraEmailJsParams: {
         order_number: `ESTADO-CUENTA (${ctx.periodLabel})`,
         delivery_date: ctx.periodLabel,
         total_amount: UI.formatCurrency(c ? c.total_purchases : (ctx.summary?.total_purchases || 0)),
         total_paid: UI.formatCurrency(c ? c.total_paid : (ctx.summary?.total_paid || 0)),
-        pending_balance: UI.formatCurrency(c ? c.pending_balance : (ctx.summary?.pending_balance || 0)),
-        bakery_name: bName,
-        footer_message: s.receipt_footer || '',
-        message: plainText
-      };
-      await emailjs.send(
-        s.emailjs_service_id.trim(),
-        s.emailjs_template_id.trim(),
-        templateParams,
-        s.emailjs_public_key.trim()
-      );
-      UI.showToast(`¡Estado de cuenta enviado por correo a ${email}!`, 'success', 5000);
-      return;
-    } catch (err) {
-      console.error('Error EmailJS estado de cuenta:', err);
-      UI.showToast('Error con EmailJS; abriendo cliente de correo...', 'warning');
-    } finally {
-      if (btn) {
-        btn.disabled = false;
-        btn.innerHTML = origHtml;
+        pending_balance: UI.formatCurrency(c ? c.pending_balance : (ctx.summary?.pending_balance || 0))
       }
+    });
+  } catch (err) {
+    console.error('Error enviando estado de cuenta con PDF:', err);
+    UI.showToast('Error al preparar el envío por correo: ' + err.message, 'error');
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = origHtml;
     }
   }
-
-  // 2. Fallback: descargar PDF automáticamente para adjuntar + abrir correo mailto:
-  try {
-    const pdfRes = await generateStatementPDF();
-    if (pdfRes) {
-      pdfRes.pdf.save(pdfRes.fileName);
-      UI.showToast('PDF descargado para adjuntar. Abriendo tu programa de correo...', 'info', 5000);
-    }
-  } catch (e) {}
-
-  window.open(`mailto:${encodeURIComponent(email.trim())}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(plainText)}`, '_blank');
 }
 
 async function shareStatementWhatsApp() {
@@ -4622,6 +4601,42 @@ async function shareTicketEmail() {
   const btn = document.getElementById('btn-share-email');
   const origHtml = btn ? btn.innerHTML : '';
 
+  // 0. Envío automático con imagen adjunta vía Google Apps Script (Gmail) si está configurado
+  if (s.mail_webhook_url && s.mail_webhook_url.trim()) {
+    if (btn) {
+      btn.disabled = true;
+      btn.innerHTML = '<i class="ti ti-loader ti-spin"></i> Enviando con adjunto...';
+    }
+    try {
+      const itemsText = order.items.map(it => `  • ${it.quantity}x ${it.product_name} (${UI.formatCurrency(it.subtotal)})`).join('\n');
+      const paymentsText = (order.payments || []).map(p => `Abono (${p.payment_method}): -${UI.formatCurrency(p.amount)}`).join('\n');
+      const bodyText = `${bName.toUpperCase()}\nComprobante de Pedido #${order.order_number}\nCliente: ${order.customer_name}\nEntrega: ${UI.formatDate(order.delivery_date)} ${order.delivery_time || ''}\n--------------------------------------------------\n${itemsText}\n--------------------------------------------------\nTOTAL: ${UI.formatCurrency(order.total_amount)}\n${paymentsText ? paymentsText + '\n' : ''}SALDO PENDIENTE: ${UI.formatCurrency(order.pending_balance)}\n\n${bFooter}`;
+      const canvas = await getTicketCanvas();
+      const dataUri = canvas ? canvas.toDataURL('image/png') : '';
+      const base64 = dataUri.includes(',') ? dataUri.split(',')[1] : '';
+      await sendEmailViaWebhook({
+        webhookUrl: s.mail_webhook_url.trim(),
+        to: email.trim(),
+        subject: `Comprobante de Pedido #${order.order_number} — ${bName}`,
+        body: bodyText,
+        pdfBase64: base64,
+        fileName: `Comprobante-${order.order_number}.png`,
+        mimeType: 'image/png',
+        senderName: bName
+      });
+      UI.showToast(`¡Comprobante #${order.order_number} enviado con imagen adjunta a ${email}!`, 'success', 5000);
+      return;
+    } catch (err) {
+      console.error('Error enviando comprobante por Gmail/Apps Script:', err);
+      UI.showToast('No se pudo enviar por Apps Script: ' + err.message, 'warning', 5000);
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.innerHTML = origHtml;
+      }
+    }
+  }
+
   // 1. Envío automático por EmailJS si está configurado
   if (s.emailjs_service_id && s.emailjs_template_id && s.emailjs_public_key && typeof emailjs !== 'undefined') {
     if (btn) {
@@ -5400,9 +5415,11 @@ function openSettingsModal() {
   const invPrefixInput = document.getElementById('setting-invoice-prefix');
   const invNextInput = document.getElementById('setting-invoice-next');
   const footerInput = document.getElementById('setting-receipt-footer');
+  const mailWebhookInput = document.getElementById('setting-mail-webhook-url');
   const emailServiceInput = document.getElementById('setting-emailjs-service');
   const emailTemplateInput = document.getElementById('setting-emailjs-template');
   const emailKeyInput = document.getElementById('setting-emailjs-key');
+  const emailAttachChk = document.getElementById('setting-emailjs-attach-pdf');
 
   if (nameInput) nameInput.value = name;
   if (subInput) subInput.value = subtitle;
@@ -5415,9 +5432,11 @@ function openSettingsModal() {
   if (invPrefixInput) invPrefixInput.value = s.invoice_prefix || 'FAC';
   if (invNextInput) invNextInput.value = s.invoice_next_consecutive || '1';
   if (footerInput) footerInput.value = s.receipt_footer || '¡Gracias por endulzar tu día con nosotros! ✨';
+  if (mailWebhookInput) mailWebhookInput.value = s.mail_webhook_url || '';
   if (emailServiceInput) emailServiceInput.value = s.emailjs_service_id || '';
   if (emailTemplateInput) emailTemplateInput.value = s.emailjs_template_id || '';
   if (emailKeyInput) emailKeyInput.value = s.emailjs_public_key || '';
+  if (emailAttachChk) emailAttachChk.checked = s.emailjs_attach_pdf === 'true' || s.emailjs_attach_pdf === true;
 
   updateSettingsPreview();
   UI.openModal('modal-settings');
@@ -5483,9 +5502,11 @@ async function submitSettings(e) {
     invoice_prefix: (document.getElementById('setting-invoice-prefix')?.value.trim() || 'FAC').toUpperCase(),
     invoice_next_consecutive: String(Math.max(1, parseInt(document.getElementById('setting-invoice-next')?.value, 10) || 1)),
     receipt_footer: document.getElementById('setting-receipt-footer').value.trim(),
+    mail_webhook_url: document.getElementById('setting-mail-webhook-url')?.value.trim() || '',
     emailjs_service_id: document.getElementById('setting-emailjs-service')?.value.trim() || '',
     emailjs_template_id: document.getElementById('setting-emailjs-template')?.value.trim() || '',
-    emailjs_public_key: document.getElementById('setting-emailjs-key')?.value.trim() || ''
+    emailjs_public_key: document.getElementById('setting-emailjs-key')?.value.trim() || '',
+    emailjs_attach_pdf: document.getElementById('setting-emailjs-attach-pdf')?.checked ? 'true' : 'false'
   };
 
   try {
@@ -6351,25 +6372,27 @@ async function generateInvoicePDF() {
 
   const imgWidth = usableWidth;
   const imgHeight = (canvas.height * imgWidth) / canvas.width;
-  const imgData = canvas.toDataURL('image/png');
+  const imgData = canvas.toDataURL('image/jpeg', 0.88);
 
   let heightLeft = imgHeight;
   let position = margin;
 
-  pdf.addImage(imgData, 'PNG', margin, position, imgWidth, imgHeight);
+  pdf.addImage(imgData, 'JPEG', margin, position, imgWidth, imgHeight);
   heightLeft -= usableHeight;
 
   while (heightLeft > 1) {
     position = heightLeft - imgHeight + margin;
     pdf.addPage();
-    pdf.addImage(imgData, 'PNG', margin, position, imgWidth, imgHeight);
+    pdf.addImage(imgData, 'JPEG', margin, position, imgWidth, imgHeight);
     heightLeft -= usableHeight;
   }
 
   const safeName = (inv.recipient_name || 'Cliente').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9_-]+/g, '-');
   const fileName = `Factura-${inv.invoice_number}-${safeName}.pdf`;
   const blob = pdf.output('blob');
-  return { pdf, blob, fileName };
+  const dataUri = pdf.output('datauristring');
+  const base64 = dataUri.includes(',') ? dataUri.split(',')[1] : dataUri;
+  return { pdf, blob, fileName, dataUri, base64 };
 }
 
 async function downloadInvoicePDF() {
@@ -6445,58 +6468,40 @@ async function shareInvoiceEmail() {
   const btn = document.getElementById('btn-share-invoice-email');
   const origHtml = btn ? btn.innerHTML : '';
 
-  if (s.emailjs_service_id && s.emailjs_template_id && s.emailjs_public_key && typeof emailjs !== 'undefined') {
-    if (btn) {
-      btn.disabled = true;
-      btn.innerHTML = '<i class="ti ti-loader ti-spin"></i> Enviando...';
-    }
-    try {
-      const templateParams = {
-        to_email: email.trim(),
-        email: email.trim(),
-        user_email: email.trim(),
-        recipient: email.trim(),
-        client_email: email.trim(),
-        to_name: inv.recipient_name,
-        user_name: inv.recipient_name,
-        customer_name: inv.recipient_name,
-        order_number: inv.invoice_number,
-        delivery_date: UI.formatDate(inv.issue_date),
-        total_amount: UI.formatCurrency(inv.total_amount),
-        total_paid: UI.formatCurrency(inv.total_paid),
-        pending_balance: UI.formatCurrency(inv.balance_due),
-        bakery_name: bName,
-        footer_message: s.receipt_footer || '',
-        message: plainText
-      };
-      await emailjs.send(
-        s.emailjs_service_id.trim(),
-        s.emailjs_template_id.trim(),
-        templateParams,
-        s.emailjs_public_key.trim()
-      );
-      UI.showToast(`¡Factura #${inv.invoice_number} enviada por correo a ${email}!`, 'success', 5000);
-      return;
-    } catch (err) {
-      console.error('Error EmailJS factura:', err);
-      UI.showToast('Error con EmailJS; abriendo cliente de correo...', 'warning');
-    } finally {
-      if (btn) {
-        btn.disabled = false;
-        btn.innerHTML = origHtml;
-      }
-    }
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = '<i class="ti ti-loader ti-spin"></i> Generando PDF...';
   }
 
   try {
     const pdfRes = await generateInvoicePDF();
-    if (pdfRes) {
-      pdfRes.pdf.save(pdfRes.fileName);
-      UI.showToast('PDF descargado para adjuntar. Abriendo cliente de correo...', 'info', 5000);
+    await sendDocumentEmailWithAttachment({
+      to: email.trim(),
+      recipientName: inv.recipient_name,
+      subject,
+      plainText,
+      pdfRes,
+      docLabel: `Factura #${inv.invoice_number}`,
+      btn,
+      extraEmailJsParams: {
+        order_number: inv.invoice_number,
+        invoice_number: inv.invoice_number,
+        order_id: inv.invoice_number,
+        delivery_date: UI.formatDate(inv.issue_date),
+        total_amount: UI.formatCurrency(inv.total_amount),
+        total_paid: UI.formatCurrency(inv.total_paid),
+        pending_balance: UI.formatCurrency(inv.balance_due)
+      }
+    });
+  } catch (err) {
+    console.error('Error enviando factura con PDF:', err);
+    UI.showToast('Error al preparar el correo de la factura: ' + err.message, 'error');
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = origHtml;
     }
-  } catch (e) {}
-
-  window.open(`mailto:${encodeURIComponent(email.trim())}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(plainText)}`, '_blank');
+  }
 }
 
 async function shareInvoiceWhatsApp() {
@@ -7102,4 +7107,265 @@ async function printGenericReport() {
   win.document.close();
   win.focus();
   setTimeout(() => { win.print(); }, 350);
+}
+
+// ==================== ENVÍO DE CORREOS CON PDF ADJUNTO (GMAIL APPS SCRIPT / EMAILJS / NATIVO) ====================
+const APPS_SCRIPT_MAIL_CODE = `// Código gratuito de Google Apps Script para enviar Facturas, Estados de Cuenta y Tickets con PDF adjunto
+// Pegar en https://script.google.com -> Implementar -> Aplicación web (Ejecutar como: Yo | Acceso: Cualquier usuario)
+
+function doGet() {
+  return ContentService.createTextOutput(JSON.stringify({ ok: true, service: 'Dulce Menta Mail Bridge' }))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+function doPost(e) {
+  try {
+    var data = JSON.parse(e.postData.contents);
+    var attachments = [];
+    if (data.pdfBase64 && data.fileName) {
+      var raw = data.pdfBase64.indexOf(',') >= 0 ? data.pdfBase64.split(',')[1] : data.pdfBase64;
+      var mime = data.mimeType || 'application/pdf';
+      var decoded = Utilities.base64Decode(raw);
+      attachments.push(Utilities.newBlob(decoded, mime, data.fileName));
+    }
+    var options = {
+      name: data.senderName || 'Dulce Menta',
+      attachments: attachments
+    };
+    if (data.htmlBody) options.htmlBody = data.htmlBody;
+    GmailApp.sendEmail(data.to, data.subject, data.body || '', options);
+    return ContentService.createTextOutput(JSON.stringify({ ok: true }))
+      .setMimeType(ContentService.MimeType.JSON);
+  } catch (err) {
+    return ContentService.createTextOutput(JSON.stringify({ ok: false, error: err.toString() }))
+      .setMimeType(ContentService.MimeType.JSON);
+  }
+}`;
+
+function toggleMailWebhookHelp() {
+  const box = document.getElementById('mail-webhook-help-box');
+  if (!box) return;
+  box.style.display = box.style.display === 'none' ? 'block' : 'none';
+}
+
+async function copyAppsScriptMailCode() {
+  try {
+    await navigator.clipboard.writeText(APPS_SCRIPT_MAIL_CODE);
+    UI.showToast('¡Código de Google Apps Script copiado! Pégalo en script.google.com', 'success', 5000);
+    const box = document.getElementById('mail-webhook-help-box');
+    if (box) box.style.display = 'block';
+  } catch (err) {
+    prompt('Copia este código y pégalo en script.google.com:', APPS_SCRIPT_MAIL_CODE);
+  }
+}
+
+function buildStyledEmailHtmlBody(subject, plainText, fileName, bakeryName) {
+  const safeText = String(plainText || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/\n/g, '<br>');
+  return `
+    <div style="font-family: Arial, Helvetica, sans-serif; max-width: 620px; margin: 0 auto; color: #0f172a; background: #f8fafc; padding: 18px; border-radius: 10px; border: 1px solid #e2e8f0;">
+      <div style="background: #0f766e; color: #ffffff; padding: 14px 18px; border-radius: 8px 8px 0 0;">
+        <div style="font-size: 18px; font-weight: 800;">${bakeryName}</div>
+        <div style="font-size: 12px; opacity: 0.9; margin-top: 2px;">${subject}</div>
+      </div>
+      <div style="background: #ffffff; padding: 16px 18px; border: 1px solid #e2e8f0; border-top: none; border-radius: 0 0 8px 8px; font-size: 13px; line-height: 1.55;">
+        ${fileName ? `<div style="background:#f0fdfa; border:1px solid #99f6e4; color:#115e59; padding:8px 12px; border-radius:6px; font-size:12px; margin-bottom:12px;">📎 <strong>Documento PDF adjunto:</strong> ${fileName}</div>` : ''}
+        <div>${safeText}</div>
+      </div>
+    </div>
+  `;
+}
+
+async function sendEmailViaWebhook({ webhookUrl, to, subject, body, htmlBody, pdfBase64, fileName, mimeType = 'application/pdf', senderName = 'Dulce Menta' }) {
+  const response = await fetch(webhookUrl, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({
+      to,
+      subject,
+      body,
+      htmlBody: htmlBody || buildStyledEmailHtmlBody(subject, body, fileName, senderName),
+      pdfBase64,
+      fileName,
+      mimeType,
+      senderName
+    })
+  });
+  const text = await response.text();
+  let parsed = null;
+  try {
+    parsed = JSON.parse(text);
+  } catch (_) {}
+  if (!response.ok) {
+    throw new Error((parsed && parsed.error) || `HTTP ${response.status}`);
+  }
+  if (parsed && parsed.ok === false) {
+    throw new Error(parsed.error || 'Error interno en Google Apps Script');
+  }
+  return parsed || { ok: true };
+}
+
+async function sendDocumentEmailWithAttachment({
+  to,
+  recipientName,
+  subject,
+  plainText,
+  pdfRes,
+  docLabel = 'Documento',
+  btn = null,
+  extraEmailJsParams = {}
+}) {
+  const s = AppState.settings || {};
+  const b = getBakeryBrandInfo();
+  const webhookUrl = (s.mail_webhook_url || '').trim();
+  const emailJsAttachEnabled = s.emailjs_attach_pdf === 'true' || s.emailjs_attach_pdf === true;
+
+  // 1. PRIORIDAD 1: Google Apps Script (Gmail propio — 100% gratis, adjunta el PDF real automáticamente)
+  if (webhookUrl) {
+    if (btn) btn.innerHTML = '<i class="ti ti-loader ti-spin"></i> Enviando PDF...';
+    try {
+      await sendEmailViaWebhook({
+        webhookUrl,
+        to,
+        subject,
+        body: plainText,
+        pdfBase64: pdfRes ? pdfRes.base64 : '',
+        fileName: pdfRes ? pdfRes.fileName : '',
+        mimeType: 'application/pdf',
+        senderName: b.name
+      });
+      UI.showToast(`¡${docLabel} enviado con PDF adjunto a ${to}!`, 'success', 5500);
+      return true;
+    } catch (err) {
+      console.error('Error enviando correo con PDF vía Apps Script:', err);
+      UI.showToast('Error al enviar por Gmail/Apps Script: ' + err.message + '. Usando método alternativo con PDF...', 'warning', 6000);
+    }
+  }
+
+  // 2. PRIORIDAD 2: EmailJS con Variable Attachment (solo si el usuario activó plan de pago EmailJS)
+  if (emailJsAttachEnabled && s.emailjs_service_id && s.emailjs_template_id && s.emailjs_public_key && typeof emailjs !== 'undefined') {
+    if (btn) btn.innerHTML = '<i class="ti ti-loader ti-spin"></i> Enviando PDF...';
+    try {
+      const templateParams = {
+        to_email: to,
+        email: to,
+        user_email: to,
+        recipient: to,
+        client_email: to,
+        to_name: recipientName,
+        user_name: recipientName,
+        customer_name: recipientName,
+        subject,
+        bakery_name: b.name,
+        footer_message: b.footer,
+        message: plainText,
+        file_name: pdfRes ? pdfRes.fileName : '',
+        pdf_attachment: pdfRes ? pdfRes.dataUri : '',
+        attachment: pdfRes ? pdfRes.dataUri : '',
+        ...extraEmailJsParams
+      };
+      await emailjs.send(
+        s.emailjs_service_id.trim(),
+        s.emailjs_template_id.trim(),
+        templateParams,
+        s.emailjs_public_key.trim()
+      );
+      UI.showToast(`¡${docLabel} enviado con PDF adjunto vía EmailJS a ${to}!`, 'success', 5500);
+      return true;
+    } catch (err) {
+      console.error('Error EmailJS con adjunto PDF:', err);
+      const errMsg = err?.text || err?.message || 'El plan actual de EmailJS no permite adjuntos PDF';
+      UI.showToast(`EmailJS rechazó el adjunto PDF (${errMsg}). Preparando PDF para adjuntar...`, 'warning', 6000);
+    }
+  }
+
+  // 3. PRIORIDAD 3: Compartir nativo con el archivo PDF adjunto (ideal en móvil -> Gmail/Correo)
+  //    o descarga automática del PDF + abrir correo (en escritorio).
+  //    NOTA: Nunca se envía solo texto por EmailJS gratuito sin el PDF.
+  if (pdfRes && pdfRes.blob) {
+    const pdfFile = new File([pdfRes.blob], pdfRes.fileName, { type: 'application/pdf' });
+    if (navigator.canShare && navigator.canShare({ files: [pdfFile] })) {
+      try {
+        await navigator.share({
+          files: [pdfFile],
+          title: subject,
+          text: `Para: ${to}\n\n${plainText}`
+        });
+        UI.showToast('¡PDF listo para enviar! Para envío 100% automático en 1 clic, configura Gmail/Apps Script (gratis) en Ajustes.', 'success', 6500);
+        return true;
+      } catch (shareErr) {
+        if (shareErr.name === 'AbortError') return false;
+      }
+    }
+
+    // Escritorio / navegador sin compartir de archivos: descargar el PDF y abrir el cliente de correo
+    pdfRes.pdf.save(pdfRes.fileName);
+    UI.showToast(
+      `PDF descargado (${pdfRes.fileName}) para adjuntar al correo. Tip: configura el enlace gratis de Gmail/Apps Script en Ajustes para adjuntarlo automáticamente.`,
+      'info',
+      8000
+    );
+  }
+
+  window.open(`mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(plainText)}`, '_blank');
+  return true;
+}
+
+async function testMailWebhook() {
+  const url = document.getElementById('setting-mail-webhook-url')?.value.trim();
+  if (!url) {
+    UI.showToast('Primero pega la URL de tu aplicación web de Google Apps Script (termina en /exec).', 'warning', 5000);
+    const box = document.getElementById('mail-webhook-help-box');
+    if (box) box.style.display = 'block';
+    return;
+  }
+
+  const targetEmail = prompt('¿A qué correo electrónico deseas enviar un PDF de prueba?', '') || '';
+  if (!targetEmail.trim()) return;
+
+  const btn = document.getElementById('btn-test-mail-webhook');
+  const origHtml = btn ? btn.innerHTML : '';
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = '<i class="ti ti-loader ti-spin"></i> Enviando...';
+  }
+
+  try {
+    await UI.ensureLogoDataUrl();
+    const b = getBakeryBrandInfo();
+    const { jsPDF } = window.jspdf;
+    const pdf = new jsPDF('p', 'mm', 'letter');
+    pdf.setFontSize(18);
+    pdf.setTextColor(15, 118, 110);
+    pdf.text(`${b.name.toUpperCase()} — PRUEBA DE ENVIO PDF`, 15, 25);
+    pdf.setFontSize(12);
+    pdf.setTextColor(51, 65, 85);
+    pdf.text('¡Felicidades! Tu sistema ya adjunta archivos PDF automáticamente por correo.', 15, 40);
+    pdf.text(`Fecha de prueba: ${UI.formatDate(new Date().toISOString().split('T')[0])}`, 15, 50);
+    const dataUri = pdf.output('datauristring');
+    const base64 = dataUri.includes(',') ? dataUri.split(',')[1] : dataUri;
+
+    await sendEmailViaWebhook({
+      webhookUrl: url,
+      to: targetEmail.trim(),
+      subject: `Prueba de Envío con PDF Adjunto — ${b.name}`,
+      body: `Hola,\n\nEsta es una prueba exitosa desde ${b.name}.\nTus Facturas y Estados de Cuenta ahora llegarán con el archivo PDF adjunto automáticamente.\n\n${b.footer}`,
+      pdfBase64: base64,
+      fileName: 'Prueba-Dulce-Menta.pdf',
+      mimeType: 'application/pdf',
+      senderName: b.name
+    });
+    UI.showToast(`¡Correo de prueba enviado con PDF adjunto a ${targetEmail.trim()}! Revisa tu bandeja.`, 'success', 6000);
+  } catch (err) {
+    console.error('Error probando webhook de correo:', err);
+    UI.showToast('Error al probar envío: ' + err.message, 'error', 7000);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = origHtml;
+    }
+  }
 }

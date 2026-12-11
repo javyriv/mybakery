@@ -1487,7 +1487,8 @@
       </div>
       <div id="ticket-content" class="digital-receipt"></div>
       <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; margin-top:14px;">
-        <button class="btn btn-secondary" onclick="printTicketDocument()"><i class="ti ti-printer"></i> Imprimir / PDF</button>
+        <button class="btn btn-secondary" onclick="printTicketDocument()"><i class="ti ti-printer"></i> Imprimir /
+          PDF</button>
         <button class="btn btn-secondary" id="btn-download-ticket" onclick="downloadTicketImage()"><i
             class="ti ti-download"></i> Descargar Imagen</button>
         <button class="btn btn-secondary" id="btn-share-email" onclick="shareTicketEmail()"><i class="ti ti-mail"></i>
@@ -1713,15 +1714,55 @@
                 placeholder="Ej: ¡Muchas gracias por su preferencia!" oninput="updateSettingsPreview()">
             </div>
 
+            <!-- Sección de Correo Automático con PDF Adjunto (Google Apps Script / Gmail - 100% Gratis) -->
+            <div style="border-top: 1px dashed var(--cream-300); padding-top: 10px; margin-top: 4px;">
+              <div
+                style="font-size: 12px; font-weight: 700; color: #0f766e; margin-bottom: 4px; display: flex; align-items: center; gap: 6px;">
+                <i class="ti ti-paperclip"></i> Envío Automático con PDF Adjunto (Gmail / Apps Script — Gratis)
+              </div>
+              <div style="font-size: 11px; color: var(--cream-600); margin-bottom: 8px;">
+                Adjunta el <strong>PDF real con el logo</strong> en Facturas, Estados de Cuenta y Tickets usando tu propio Gmail (EmailJS gratuito no permite adjuntar archivos PDF).
+              </div>
+              <div class="form-group" style="margin-bottom: 8px;">
+                <label class="form-label" style="font-size: 11px;">URL de Aplicación Web (Google Apps Script)</label>
+                <input type="url" id="setting-mail-webhook-url" class="form-control"
+                  placeholder="https://script.google.com/macros/s/.../exec" style="font-size: 12px; padding: 6px 10px;">
+              </div>
+              <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:6px;">
+                <button type="button" class="btn btn-secondary btn-sm" style="font-size:11px; min-height:30px; padding:4px 8px;"
+                  onclick="copyAppsScriptMailCode()">
+                  <i class="ti ti-copy"></i> Copiar Código Script
+                </button>
+                <button type="button" class="btn btn-secondary btn-sm" style="font-size:11px; min-height:30px; padding:4px 8px;"
+                  onclick="toggleMailWebhookHelp()">
+                  <i class="ti ti-help"></i> Ver pasos (1 min)
+                </button>
+                <button type="button" class="btn btn-primary btn-sm" id="btn-test-mail-webhook"
+                  style="font-size:11px; min-height:30px; padding:4px 8px;" onclick="testMailWebhook()">
+                  <i class="ti ti-send"></i> Probar con PDF
+                </button>
+              </div>
+              <div id="mail-webhook-help-box"
+                style="display:none; background:#f0fdfa; border:1px solid #99f6e4; border-radius:var(--radius-sm); padding:10px; font-size:11px; color:#134e4a; line-height:1.5; margin-bottom:8px;">
+                <strong>Pasos rápidos (solo se hace 1 vez):</strong>
+                <ol style="margin:4px 0 0 16px; padding:0;">
+                  <li>Abre <a href="https://script.google.com" target="_blank" style="color:#0f766e; font-weight:700;">script.google.com</a> con tu cuenta Gmail y pulsa <strong>Nuevo proyecto</strong>.</li>
+                  <li>Borra el código de ejemplo, pulsa arriba <strong>"Copiar Código Script"</strong> y pégalo ahí.</li>
+                  <li>Pulsa <strong>Implementar → Nueva implementación</strong>, elige tipo <strong>Aplicación web</strong>.</li>
+                  <li>En <em>Ejecutar como</em> deja <strong>Yo</strong>, y en <em>Quién tiene acceso</em> elige <strong>Cualquier usuario</strong>. Pulsa <strong>Implementar</strong> y autoriza el acceso a tu Gmail.</li>
+                  <li>Copia la <strong>URL de la aplicación web</strong> (termina en <code>/exec</code>), pégala arriba y guarda Ajustes.</li>
+                </ol>
+              </div>
+            </div>
+
             <!-- Sección de Correo Automático (EmailJS) -->
             <div style="border-top: 1px dashed var(--cream-300); padding-top: 10px; margin-top: 4px;">
               <div
                 style="font-size: 12px; font-weight: 700; color: var(--primary-900); margin-bottom: 4px; display: flex; align-items: center; gap: 6px;">
-                <i class="ti ti-mail"></i> Envío Automático de Comprobantes por Correo (EmailJS)
+                <i class="ti ti-mail"></i> Correo Alternativo (EmailJS)
               </div>
               <div style="font-size: 11px; color: var(--cream-600); margin-bottom: 8px;">
-                Envía el ticket en imagen directamente al cliente sin abrir programas externos (cuenta gratuita en
-                emailjs.com):
+                Nota: el plan gratuito de EmailJS solo envía texto sin adjuntos PDF. Para adjuntar PDF automático usa la opción de Gmail / Apps Script arriba (gratis) o un plan pago de EmailJS.
               </div>
               <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
                 <div class="form-group" style="margin-bottom: 6px;">
@@ -1735,11 +1776,15 @@
                     placeholder="ej: template_ticket" style="font-size: 12px; padding: 6px 10px;">
                 </div>
               </div>
-              <div class="form-group" style="margin-bottom: 0;">
+              <div class="form-group" style="margin-bottom: 6px;">
                 <label class="form-label" style="font-size: 11px;">Public Key</label>
                 <input type="text" id="setting-emailjs-key" class="form-control"
                   placeholder="ej: user_xxxx o public_key" style="font-size: 12px; padding: 6px 10px;">
               </div>
+              <label style="display:flex; align-items:center; gap:6px; font-size:11px; color:var(--cream-800); cursor:pointer;">
+                <input type="checkbox" id="setting-emailjs-attach-pdf">
+                Mi plan EmailJS es de pago y tiene Variable Attachment (<code>pdf_attachment</code>) activado
+              </label>
             </div>
           </div>
 
@@ -2011,7 +2056,8 @@
           style="background:var(--cream-50); border:1px solid var(--cream-200); border-radius:var(--radius-md); padding:10px 12px; margin-bottom:12px;">
           <div
             style="font-weight:700; font-size:12px; color:var(--cream-800); margin-bottom:8px; text-transform:uppercase;">
-            <i class="ti ti-user-check"></i> Datos del Receptor (para PDF, Correo y WhatsApp)</div>
+            <i class="ti ti-user-check"></i> Datos del Receptor (para PDF, Correo y WhatsApp)
+          </div>
           <div style="display:grid; grid-template-columns: 1.3fr 0.7fr; gap:8px; margin-bottom:8px;">
             <div>
               <label class="form-label" style="font-size:11px; margin-bottom:3px;">Nombre / Razón Social *</label>
@@ -2044,7 +2090,8 @@
           style="background:var(--cream-100); border:1px solid var(--cream-200); border-radius:var(--radius-md); padding:12px; margin-bottom:12px;">
           <div
             style="font-weight:700; font-size:12px; color:var(--primary-900); margin-bottom:8px; text-transform:uppercase;">
-            <i class="ti ti-cash"></i> Detalles del Cobro</div>
+            <i class="ti ti-cash"></i> Detalles del Cobro
+          </div>
           <div
             style="display:grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap:8px; margin-bottom:8px;">
             <div>
@@ -2193,9 +2240,9 @@
   </div>
 
   <!-- SCRIPTS -->
-  <script src="js/api.js?v=16"></script>
-  <script src="js/ui.js?v=16"></script>
-  <script src="js/app.js?v=16"></script>
+  <script src="js/api.js?v=17"></script>
+  <script src="js/ui.js?v=17"></script>
+  <script src="js/app.js?v=17"></script>
 </body>
 
 </html>
