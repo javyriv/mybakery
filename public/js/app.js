@@ -36,10 +36,38 @@ document.addEventListener('DOMContentLoaded', async () => {
     refreshCustomersState()
   ]);
 
+  initAllCustomerSearchableSelects();
+
   if (checkAuthSession()) {
     switchView('dashboard');
   }
 });
+
+function buildCustomerOptionHtml(c) {
+  const isAssoc = (c.client_type || 'VENTA_DIRECTA') === 'ASOCIACION';
+  const label = c.name || '';
+  const subParts = [];
+  if (c.phone) subParts.push(c.phone);
+  if (c.email) subParts.push(c.email);
+  const sub = subParts.join(' • ');
+  const badge = isAssoc ? (c.association_name || 'Asociación') : 'Venta Directa';
+  const searchExtra = [
+    c.name || '',
+    c.phone || '',
+    c.email || '',
+    c.association_name || '',
+    isAssoc ? 'asociacion' : 'venta directa'
+  ].join(' ');
+
+  return `<option value="${c.id}" data-label="${UI.escapeHtml(label)}" data-sub="${UI.escapeHtml(sub)}" data-badge="${UI.escapeHtml(badge)}" data-badge-type="${isAssoc ? 'ASOCIACION' : 'VENTA_DIRECTA'}" data-search="${UI.escapeHtml(searchExtra)}">${UI.escapeHtml(label)}${c.phone ? ' (' + UI.escapeHtml(c.phone) + ')' : ''}</option>`;
+}
+
+function initAllCustomerSearchableSelects() {
+  UI.initSearchableSelect('orders-customer-filter', { placeholder: '🔍 Filtrar por cliente (digita nombre, tel o asociación)...' });
+  UI.initSearchableSelect('cust-status-customer-select', { placeholder: '🔍 Todos los Clientes — digita para buscar uno...' });
+  UI.initSearchableSelect('order-customer-select', { placeholder: '🔍 Digita nombre, teléfono o asociación del cliente...' });
+  UI.initSearchableSelect('inv-customer-select', { placeholder: '🔍 Digita nombre, teléfono o asociación del cliente...' });
+}
 
 // Navegación entre Vistas
 function switchView(viewName, filterParam = null) {
@@ -649,11 +677,13 @@ function populateOrdersCustomerFilter() {
   if (!select) return;
   const currentVal = select.value;
   const sorted = [...(AppState.customers || [])].sort((a, b) => (a.name || '').localeCompare(b.name || ''));
-  select.innerHTML = '<option value="">👤 Cliente: Todos</option>' +
-    sorted.map(c => `<option value="${c.id}">${c.name}${c.phone ? ' (' + c.phone + ')' : ''}</option>`).join('');
+  select.innerHTML = '<option value="" data-label="👤 Cliente: Todos">👤 Cliente: Todos</option>' +
+    sorted.map(c => buildCustomerOptionHtml(c)).join('');
   if (currentVal && sorted.some(c => String(c.id) === String(currentVal))) {
     select.value = currentVal;
   }
+  UI.initSearchableSelect('orders-customer-filter', { placeholder: '🔍 Filtrar por cliente...' });
+  UI.syncSearchableSelect('orders-customer-filter');
 }
 
 function viewCustomerOrders(customerId) {
@@ -946,11 +976,13 @@ function populateCustomerStatusSelect() {
   if (!select) return;
   const currentVal = select.value;
   const sorted = [...(AppState.customers || [])].sort((a, b) => (a.name || '').localeCompare(b.name || ''));
-  select.innerHTML = '<option value="">📊 Todos los Clientes (Resumen General)</option>' +
-    sorted.map(c => `<option value="${c.id}">${c.name}${c.phone ? ' (' + c.phone + ')' : ''}</option>`).join('');
+  select.innerHTML = '<option value="" data-label="📊 Todos los Clientes (Resumen General)">📊 Todos los Clientes (Resumen General)</option>' +
+    sorted.map(c => buildCustomerOptionHtml(c)).join('');
   if (currentVal && sorted.some(c => String(c.id) === String(currentVal))) {
     select.value = currentVal;
   }
+  UI.initSearchableSelect('cust-status-customer-select', { placeholder: '🔍 Todos los Clientes — digita para buscar uno...' });
+  UI.syncSearchableSelect('cust-status-customer-select');
 }
 
 function populateAssociationSelects() {
@@ -3783,12 +3815,17 @@ function renderInventoryMovementsTable() {
 // --- Modal de Nuevo Pedido ---
 function openNewOrderModal(preselectedCustomerId = null) {
   const custSelect = document.getElementById('order-customer-select');
-  custSelect.innerHTML = '<option value="">-- Seleccione Cliente --</option>' + 
-    AppState.customers.map(c => `<option value="${c.id}">${c.name} (${c.phone || 'Sin tel'})`).join('');
+  const sorted = [...(AppState.customers || [])].sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+  custSelect.innerHTML = '<option value="" data-label="-- Seleccione Cliente --">-- Seleccione Cliente --</option>' +
+    sorted.map(c => buildCustomerOptionHtml(c)).join('');
 
+  UI.initSearchableSelect('order-customer-select', { placeholder: '🔍 Digita nombre, teléfono o asociación del cliente...' });
   if (preselectedCustomerId) {
-    custSelect.value = preselectedCustomerId;
+    custSelect.value = String(preselectedCustomerId);
+  } else {
+    custSelect.value = '';
   }
+  UI.syncSearchableSelect('order-customer-select');
 
   // Fecha de entrega por defecto: Hoy
   document.getElementById('order-delivery-date').value = new Date().toISOString().split('T')[0];
@@ -3870,6 +3907,11 @@ function updateOrderBuilderTotal() {
 async function submitNewOrder(e) {
   e.preventDefault();
   const customerId = document.getElementById('order-customer-select').value;
+  if (!customerId) {
+    UI.showToast('Por favor busca y selecciona un cliente para el pedido.', 'warning');
+    UI.focusSearchableSelect('order-customer-select');
+    return;
+  }
   const deliveryDate = document.getElementById('order-delivery-date').value;
   const deliveryTime = document.getElementById('order-delivery-time').value;
   const deliveryType = document.getElementById('order-delivery-type').value;
@@ -4376,8 +4418,9 @@ async function submitNewCustomer(e) {
 
       if (selectForOrder) {
         const custSelect = document.getElementById('order-customer-select');
-        custSelect.innerHTML += `<option value="${created.id}" selected>${created.name} (${created.phone || 'Sin tel'})`;
-        custSelect.value = created.id;
+        custSelect.innerHTML += buildCustomerOptionHtml(created);
+        custSelect.value = String(created.id);
+        UI.syncSearchableSelect('order-customer-select');
       }
     }
 
@@ -5659,8 +5702,11 @@ async function openNewInvoiceModal(mode = 'CLIENTE', preselectOpts = {}) {
   const custSel = document.getElementById('inv-customer-select');
   if (custSel) {
     const sortedC = [...(AppState.customers || [])].sort((a, b) => (a.name || '').localeCompare(b.name || ''));
-    custSel.innerHTML = '<option value="">-- Seleccione un Cliente --</option>' +
-      sortedC.map(c => `<option value="${c.id}">${c.name}${c.client_type === 'ASOCIACION' ? ` [${c.association_name || 'Asociación'}]` : ''}</option>`).join('');
+    custSel.innerHTML = '<option value="" data-label="-- Seleccione un Cliente --">-- Seleccione un Cliente --</option>' +
+      sortedC.map(c => buildCustomerOptionHtml(c)).join('');
+    UI.initSearchableSelect('inv-customer-select', { placeholder: '🔍 Digita nombre, teléfono o asociación del cliente...' });
+    custSel.value = '';
+    UI.syncSearchableSelect('inv-customer-select');
   }
   const assocSel = document.getElementById('inv-association-select');
   if (assocSel) {
