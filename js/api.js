@@ -683,16 +683,48 @@ const API = {
   },
 
   // ── Clientes ─────────────────────────────────────────────────────
+  async _getDefaultAssocPct() {
+    try {
+      const s = await this.getSettings();
+      if (s && s.association_commission_pct !== undefined && s.association_commission_pct !== '') {
+        const parsed = parseFloat(s.association_commission_pct);
+        if (!isNaN(parsed) && parsed >= 0) return parsed;
+      }
+    } catch (e) {}
+    return 10;
+  },
+  _resolveClientCommissionPct(c, defaultPct) {
+    const cType = c.client_type || 'VENTA_DIRECTA';
+    if (cType !== 'ASOCIACION') return 0;
+    if (c.association_commission_pct !== null && c.association_commission_pct !== undefined && c.association_commission_pct !== '') {
+      const parsed = parseFloat(c.association_commission_pct);
+      if (!isNaN(parsed) && parsed >= 0) return parsed;
+    }
+    return defaultPct;
+  },
   async getCustomers() {
-    const [customers, orders] = await Promise.all([DB.getList('customers'), DB.getList('orders')]);
+    const [customers, orders, defaultAssocPct] = await Promise.all([
+      DB.getList('customers'),
+      DB.getList('orders'),
+      this._getDefaultAssocPct()
+    ]);
     const list = customers.map(c => {
+      const cType = c.client_type || 'VENTA_DIRECTA';
+      const effectivePct = this._resolveClientCommissionPct(c, defaultAssocPct);
       const cOrders = orders.filter(o => String(o.customer_id) === String(c.id));
       const activeOrders = cOrders.filter(o => o.status !== 'CANCELADO');
       const totalPurchases = Math.round(activeOrders.reduce((s, o) => s + (parseFloat(o.total_amount) || 0), 0) * 100) / 100;
       const totalPaid = Math.round(activeOrders.reduce((s, o) => s + (parseFloat(o.total_paid) || 0), 0) * 100) / 100;
       const pendingBalance = Math.round(activeOrders.reduce((s, o) => s + Math.max(0, (parseFloat(o.total_amount) || 0) - (parseFloat(o.total_paid) || 0)), 0) * 100) / 100;
+      const associationCommissionAmount = Math.round(totalPurchases * (effectivePct / 100) * 100) / 100;
       return {
         ...c,
+        client_type: cType,
+        association_name: c.association_name || '',
+        association_commission_pct: c.association_commission_pct !== undefined ? c.association_commission_pct : null,
+        effective_commission_pct: effectivePct,
+        association_commission_amount: associationCommissionAmount,
+        net_bakery_amount: Math.round((totalPurchases - associationCommissionAmount) * 100) / 100,
         total_orders: cOrders.length,
         total_purchases: totalPurchases,
         total_paid: totalPaid,
@@ -712,19 +744,23 @@ const API = {
     return c;
   },
   async getCustomerStatus(params = {}) {
-    const { customer_id, period, start_date, end_date, date, debt_filter } = params || {};
+    const { customer_id, period, start_date, end_date, date, debt_filter, client_type } = params || {};
     const today = DB.today();
-    const [customers, allOrders, allItems, allProducts, allPayments] = await Promise.all([
+    const [customers, allOrders, allItems, allProducts, allPayments, defaultAssocPct] = await Promise.all([
       DB.getList('customers'),
       DB.getList('orders'),
       DB.getList('order_items'),
       DB.getList('products'),
-      DB.getList('payments')
+      DB.getList('payments'),
+      this._getDefaultAssocPct()
     ]);
 
-    const customersList = customer_id
+    let customersList = customer_id
       ? customers.filter(c => String(c.id) === String(customer_id))
       : [...customers];
+    if (client_type && client_type !== 'all') {
+      customersList = customersList.filter(c => (c.client_type || 'VENTA_DIRECTA') === client_type);
+    }
 
     let filteredOrders = allOrders.filter(o => {
       if (customer_id && String(o.customer_id) !== String(customer_id)) return false;
@@ -782,11 +818,15 @@ const API = {
     });
 
     let customerSummaries = customersList.map(c => {
+      const cType = c.client_type || 'VENTA_DIRECTA';
+      const effectivePct = this._resolveClientCommissionPct(c, defaultAssocPct);
       const cOrders = filteredOrders.filter(o => String(o.customer_id) === String(c.id) && o.status !== 'CANCELADO');
       const totalOrders = cOrders.length;
       const totalPurchases = Math.round(cOrders.reduce((s, o) => s + (parseFloat(o.total_amount) || 0), 0) * 100) / 100;
       const totalPaid = Math.round(cOrders.reduce((s, o) => s + (parseFloat(o.total_paid) || 0), 0) * 100) / 100;
       const pendingBalance = Math.round(cOrders.reduce((s, o) => s + Math.max(0, (parseFloat(o.total_amount) || 0) - (parseFloat(o.total_paid) || 0)), 0) * 100) / 100;
+      const associationCommissionAmount = Math.round(totalPurchases * (effectivePct / 100) * 100) / 100;
+      const netBakeryAmount = Math.round((totalPurchases - associationCommissionAmount) * 100) / 100;
       const orderDates = [...new Set(cOrders.map(o => o.delivery_date).filter(Boolean))];
       const unpaidOrders = cOrders.filter(o => ((parseFloat(o.total_amount) || 0) - (parseFloat(o.total_paid) || 0)) > 0.01);
       const unpaidDates = unpaidOrders.map(o => ({
@@ -804,6 +844,12 @@ const API = {
         email: c.email || '',
         address: c.address || '',
         notes: c.notes || '',
+        client_type: cType,
+        association_name: c.association_name || '',
+        association_commission_pct: c.association_commission_pct !== undefined ? c.association_commission_pct : null,
+        effective_commission_pct: effectivePct,
+        association_commission_amount: associationCommissionAmount,
+        net_bakery_amount: netBakeryAmount,
         total_orders: totalOrders,
         total_purchases: totalPurchases,
         total_paid: totalPaid,
@@ -826,20 +872,32 @@ const API = {
       return (a.name || '').localeCompare(b.name || '');
     });
 
+    const assocClients = customerSummaries.filter(c => c.client_type === 'ASOCIACION');
     const summary = {
       total_customers: customerSummaries.length,
       customers_with_orders: customerSummaries.filter(c => c.total_orders > 0).length,
       customers_with_debt: customerSummaries.filter(c => c.pending_balance > 0.01).length,
+      association_customers_count: assocClients.length,
       total_orders: customerSummaries.reduce((s, c) => s + c.total_orders, 0),
       total_purchases: Math.round(customerSummaries.reduce((s, c) => s + c.total_purchases, 0) * 100) / 100,
       total_paid: Math.round(customerSummaries.reduce((s, c) => s + c.total_paid, 0) * 100) / 100,
-      pending_balance: Math.round(customerSummaries.reduce((s, c) => s + c.pending_balance, 0) * 100) / 100
+      pending_balance: Math.round(customerSummaries.reduce((s, c) => s + c.pending_balance, 0) * 100) / 100,
+      total_association_sales: Math.round(assocClients.reduce((s, c) => s + c.total_purchases, 0) * 100) / 100,
+      total_association_commission: Math.round(assocClients.reduce((s, c) => s + c.association_commission_amount, 0) * 100) / 100,
+      default_association_commission_pct: defaultAssocPct
     };
 
     const res = { summary, customers: customerSummaries };
     if (customer_id) {
-      res.selected_customer = customerSummaries[0] || null;
-      res.orders = filteredOrders;
+      const selCust = customerSummaries[0] || null;
+      const effPct = selCust ? selCust.effective_commission_pct : 0;
+      res.selected_customer = selCust;
+      res.orders = filteredOrders.map(o => ({
+        ...o,
+        order_commission: o.status !== 'CANCELADO' && effPct > 0
+          ? Math.round((parseFloat(o.total_amount) || 0) * (effPct / 100) * 100) / 100
+          : 0
+      }));
       const flatPayments = [];
       filteredOrders.forEach(o => (o.payments || []).forEach(p => flatPayments.push(p)));
       flatPayments.sort((a, b) => (b.payment_date || '').localeCompare(a.payment_date || ''));
@@ -850,7 +908,24 @@ const API = {
   async createCustomer(data) {
     const all = await DB.getList('customers');
     const newId = nextId(all);
-    const newC = { id: newId, name: data.name.trim(), phone: data.phone || '', email: data.email || '', address: data.address || '', notes: data.notes || '', created_at: DB.now(), updated_at: DB.now() };
+    const cType = data.client_type === 'ASOCIACION' ? 'ASOCIACION' : 'VENTA_DIRECTA';
+    const assocName = cType === 'ASOCIACION' && data.association_name ? data.association_name.trim() : '';
+    const rawPct = cType === 'ASOCIACION' && data.association_commission_pct !== undefined && data.association_commission_pct !== '' && data.association_commission_pct !== null
+      ? parseFloat(data.association_commission_pct)
+      : null;
+    const newC = {
+      id: newId,
+      name: data.name.trim(),
+      phone: data.phone || '',
+      email: data.email || '',
+      address: data.address || '',
+      notes: data.notes || '',
+      client_type: cType,
+      association_name: assocName,
+      association_commission_pct: (rawPct !== null && !isNaN(rawPct)) ? rawPct : null,
+      created_at: DB.now(),
+      updated_at: DB.now()
+    };
     all.push(newC);
     await DB.setList('customers', all);
     return newC;
@@ -860,7 +935,35 @@ const API = {
     const idx = all.findIndex(c => c.id == id);
     if (idx < 0) throw new Error('Cliente no encontrado');
     const cur = all[idx];
-    all[idx] = { ...cur, name: data.name !== undefined ? data.name.trim() : cur.name, phone: data.phone !== undefined ? data.phone : cur.phone, email: data.email !== undefined ? data.email : cur.email, address: data.address !== undefined ? data.address : cur.address, notes: data.notes !== undefined ? data.notes : cur.notes, updated_at: DB.now() };
+    const cType = data.client_type !== undefined
+      ? (data.client_type === 'ASOCIACION' ? 'ASOCIACION' : 'VENTA_DIRECTA')
+      : (cur.client_type || 'VENTA_DIRECTA');
+    const assocName = cType === 'ASOCIACION'
+      ? (data.association_name !== undefined ? data.association_name.trim() : (cur.association_name || ''))
+      : '';
+    let assocPct = cur.association_commission_pct !== undefined ? cur.association_commission_pct : null;
+    if (cType !== 'ASOCIACION') {
+      assocPct = null;
+    } else if (data.association_commission_pct !== undefined) {
+      if (data.association_commission_pct === '' || data.association_commission_pct === null) {
+        assocPct = null;
+      } else {
+        const parsed = parseFloat(data.association_commission_pct);
+        assocPct = isNaN(parsed) ? null : parsed;
+      }
+    }
+    all[idx] = {
+      ...cur,
+      name: data.name !== undefined ? data.name.trim() : cur.name,
+      phone: data.phone !== undefined ? data.phone : cur.phone,
+      email: data.email !== undefined ? data.email : cur.email,
+      address: data.address !== undefined ? data.address : cur.address,
+      notes: data.notes !== undefined ? data.notes : cur.notes,
+      client_type: cType,
+      association_name: assocName,
+      association_commission_pct: assocPct,
+      updated_at: DB.now()
+    };
     await DB.setList('customers', all);
     return all[idx];
   },
