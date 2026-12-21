@@ -1456,6 +1456,7 @@ const API = {
   },
 
   async updateOrder(id, data) {
+    const validStatuses = ['PENDIENTE', 'EN_PREPARACION', 'LISTO', 'ENTREGADO', 'CANCELADO'];
     const orders = await DB.getList('orders');
     const oIdx = orders.findIndex(x => x.id == id);
     if (oIdx < 0) throw new Error('Pedido no encontrado');
@@ -1465,6 +1466,7 @@ const API = {
     if (data.delivery_type    !== undefined) o.delivery_type    = data.delivery_type;
     if (data.delivery_address !== undefined) o.delivery_address = data.delivery_address;
     if (data.notes            !== undefined) o.notes            = data.notes;
+    if (data.status && validStatuses.includes(data.status)) o.status = data.status;
     o.updated_at = DB.now();
     await DB.setList('orders', orders);
     return o;
