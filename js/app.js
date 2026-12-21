@@ -774,7 +774,348 @@ function clearOrdersDateFilter() {
   filterOrdersPeriod('today');
 }
 
+let ordersTotalsViewMode = 'product'; // 'product' | 'category'
+let ordersTotalsCollapsed = false;
+let ordersQuickItemFilter = null; // { type: 'product'|'category', key: string, label: string }
+
+function switchOrdersTotalsMode(mode) {
+  ordersTotalsViewMode = mode === 'category' ? 'category' : 'product';
+  renderOrdersList();
+}
+
+function toggleOrdersTotalsCollapse() {
+  ordersTotalsCollapsed = !ordersTotalsCollapsed;
+  renderOrdersTotalsPanel();
+}
+
+function toggleOrdersQuickItemFilter(type, key, label) {
+  if (ordersQuickItemFilter && ordersQuickItemFilter.type === type && String(ordersQuickItemFilter.key) === String(key)) {
+    ordersQuickItemFilter = null;
+  } else {
+    ordersQuickItemFilter = { type, key: String(key), label };
+  }
+  renderOrdersList();
+}
+
+function clearOrdersQuickItemFilter() {
+  ordersQuickItemFilter = null;
+  renderOrdersList();
+}
+
+function renderOrdersTotalsPanel() {
+  const panel = document.getElementById('orders-totals-panel');
+  if (!panel) return;
+
+  const allOrders = AppState.orders || [];
+  if (allOrders.length === 0) {
+    panel.innerHTML = '';
+    return;
+  }
+
+  const statusFilterVal = document.getElementById('orders-status-filter')?.value || '';
+  const includeCanceled = statusFilterVal === 'CANCELADO';
+  const activeOrders = includeCanceled
+    ? allOrders
+    : allOrders.filter(o => o.status !== 'CANCELADO');
+  const canceledCount = includeCanceled ? 0 : (allOrders.length - activeOrders.length);
+
+  const productMap = {};
+  const categoryMap = {};
+
+  let grandUnits = 0;
+  let grandDelivered = 0;
+  let grandPending = 0;
+  let grandAmount = 0;
+  let grandPaid = 0;
+  let grandBalance = 0;
+
+  activeOrders.forEach(o => {
+    const orderTotal = parseFloat(o.total_amount) || 0;
+    const orderPaid = Math.min(orderTotal, Math.max(0, parseFloat(o.total_paid) || 0));
+    const orderBalance = Math.max(0, Math.round((orderTotal - orderPaid) * 100) / 100);
+    const payRatio = orderTotal > 0 ? Math.min(1, Math.max(0, orderPaid / orderTotal)) : 0;
+    const isDelivered = o.status === 'ENTREGADO';
+    const isPendingStatus = ['PENDIENTE', 'EN_PREPARACION', 'LISTO'].includes(o.status);
+
+    grandAmount += orderTotal;
+    grandPaid += orderPaid;
+    grandBalance += orderBalance;
+
+    const items = o.items || [];
+    items.forEach(it => {
+      const qty = parseFloat(it.quantity) || 0;
+      const lineSub = parseFloat(it.subtotal) || (qty * (parseFloat(it.unit_price) || 0));
+      const linePaid = lineSub * payRatio;
+      const linePending = Math.max(0, lineSub - linePaid);
+
+      const prodKey = String(it.product_id || it.product_name || 'sin-producto');
+      const prodName = it.product_name || 'Producto';
+      const catName = (it.product_category && String(it.product_category).trim()) || 'Sin Categoría';
+      const unitLabel = it.yield_unit || 'und';
+
+      grandUnits += qty;
+      if (isDelivered) grandDelivered += qty;
+      else if (isPendingStatus) grandPending += qty;
+
+      if (!productMap[prodKey]) {
+        productMap[prodKey] = {
+          key: prodKey,
+          name: prodName,
+          category: catName,
+          yield_unit: unitLabel,
+          ordersSet: new Set(),
+          total_units: 0,
+          delivered_units: 0,
+          pending_units: 0,
+          status_pending: 0,
+          status_baking: 0,
+          status_ready: 0,
+          total_amount: 0,
+          paid_amount: 0,
+          pending_amount: 0
+        };
+      }
+      const pm = productMap[prodKey];
+      pm.ordersSet.add(o.id);
+      pm.total_units += qty;
+      if (isDelivered) pm.delivered_units += qty;
+      else if (isPendingStatus) {
+        pm.pending_units += qty;
+        if (o.status === 'PENDIENTE') pm.status_pending += qty;
+        else if (o.status === 'EN_PREPARACION') pm.status_baking += qty;
+        else if (o.status === 'LISTO') pm.status_ready += qty;
+      }
+      pm.total_amount += lineSub;
+      pm.paid_amount += linePaid;
+      pm.pending_amount += linePending;
+
+      if (!categoryMap[catName]) {
+        categoryMap[catName] = {
+          key: catName,
+          name: catName,
+          productsSet: new Set(),
+          ordersSet: new Set(),
+          total_units: 0,
+          delivered_units: 0,
+          pending_units: 0,
+          status_pending: 0,
+          status_baking: 0,
+          status_ready: 0,
+          total_amount: 0,
+          paid_amount: 0,
+          pending_amount: 0
+        };
+      }
+      const cm = categoryMap[catName];
+      cm.productsSet.add(prodKey);
+      cm.ordersSet.add(o.id);
+      cm.total_units += qty;
+      if (isDelivered) cm.delivered_units += qty;
+      else if (isPendingStatus) {
+        cm.pending_units += qty;
+        if (o.status === 'PENDIENTE') cm.status_pending += qty;
+        else if (o.status === 'EN_PREPARACION') cm.status_baking += qty;
+        else if (o.status === 'LISTO') cm.status_ready += qty;
+      }
+      cm.total_amount += lineSub;
+      cm.paid_amount += linePaid;
+      cm.pending_amount += linePending;
+    });
+  });
+
+  const round2 = (v) => Math.round((v || 0) * 100) / 100;
+  grandUnits = round2(grandUnits);
+  grandDelivered = round2(grandDelivered);
+  grandPending = round2(grandPending);
+  grandAmount = round2(grandAmount);
+  grandPaid = round2(grandPaid);
+  grandBalance = round2(grandBalance);
+
+  const productRows = Object.values(productMap).sort((a, b) =>
+    a.category.localeCompare(b.category) || (b.pending_units - a.pending_units) || (b.total_units - a.total_units)
+  );
+  const categoryRows = Object.values(categoryMap).sort((a, b) =>
+    (b.pending_units - a.pending_units) || (b.total_units - a.total_units)
+  );
+
+  // Si el filtro rápido activo ya no existe en los pedidos filtrados, limpiarlo
+  if (ordersQuickItemFilter) {
+    const exists = ordersQuickItemFilter.type === 'product'
+      ? productRows.some(r => r.key === ordersQuickItemFilter.key)
+      : categoryRows.some(r => r.key === ordersQuickItemFilter.key);
+    if (!exists) ordersQuickItemFilter = null;
+  }
+
+  const isCatMode = ordersTotalsViewMode === 'category';
+  const rows = isCatMode ? categoryRows : productRows;
+
+  const renderRowsHtml = () => {
+    if (rows.length === 0) {
+      return `<tr><td colspan="7" style="text-align:center; padding:16px; color:var(--cream-500); font-size:12px;">Sin artículos activos en el filtro actual.</td></tr>`;
+    }
+    return rows.map(r => {
+      const filterType = isCatMode ? 'category' : 'product';
+      const isSelected = ordersQuickItemFilter && ordersQuickItemFilter.type === filterType && ordersQuickItemFilter.key === r.key;
+      const totUnits = round2(r.total_units);
+      const delUnits = round2(r.delivered_units);
+      const penUnits = round2(r.pending_units);
+      const totAmt = round2(r.total_amount);
+      const paidAmt = round2(r.paid_amount);
+      const pendAmt = round2(r.pending_amount);
+
+      const subDetails = [];
+      if (r.status_pending > 0) subDetails.push(`<span style="color:#d97706;">🕒 ${round2(r.status_pending)}</span>`);
+      if (r.status_baking > 0) subDetails.push(`<span style="color:#ea580c;">👨‍🍳 ${round2(r.status_baking)}</span>`);
+      if (r.status_ready > 0) subDetails.push(`<span style="color:#0284c7;">📦 ${round2(r.status_ready)}</span>`);
+      const subDetailsHtml = subDetails.length > 0
+        ? `<div style="font-size:10px; margin-top:2px; display:flex; justify-content:center; gap:5px; flex-wrap:wrap;">${subDetails.join('')}</div>`
+        : '';
+
+      const metaSub = isCatMode
+        ? `${r.productsSet.size} producto(s) • ${r.ordersSet.size} pedido(s)`
+        : `<span style="background:var(--cream-100); color:var(--cream-700); padding:1px 6px; border-radius:4px; font-weight:600;">${r.category}</span> • ${r.ordersSet.size} pedido(s)`;
+
+      return `
+        <tr onclick="toggleOrdersQuickItemFilter('${filterType}', '${escapeQuotes(r.key)}', '${escapeQuotes(r.name)}')"
+          title="Clic para filtrar los pedidos de ${escapeQuotes(r.name)}"
+          style="border-bottom:1px solid var(--cream-100); cursor:pointer; background:${isSelected ? '#f0fdfa' : 'transparent'}; transition:background 0.15s;"
+          onmouseover="this.style.background='#f0fdfa'"
+          onmouseout="this.style.background='${isSelected ? '#f0fdfa' : 'transparent'}'">
+          <td style="padding:8px 10px;">
+            <div style="font-weight:700; color:var(--cream-900); font-size:12.5px; display:flex; align-items:center; gap:5px;">
+              ${isSelected ? '<i class="ti ti-filter-filled" style="color:var(--primary-600); font-size:13px;"></i>' : ''}
+              <span>${r.name}</span>
+            </div>
+            <div style="font-size:10.5px; color:var(--cream-500); margin-top:2px;">${metaSub}</div>
+          </td>
+          <td style="padding:8px 6px; text-align:center; white-space:nowrap;">
+            <span style="font-weight:800; font-size:12px; color:var(--primary-900); background:var(--primary-50); padding:2px 8px; border-radius:6px; border:1px solid var(--primary-200); display:inline-block;">
+              ${totUnits} ${isCatMode ? 'und' : r.yield_unit}
+            </span>
+          </td>
+          <td style="padding:8px 6px; text-align:center; white-space:nowrap;">
+            ${delUnits > 0
+              ? `<span style="font-weight:700; font-size:12px; color:#065f46; background:#ecfdf5; padding:2px 7px; border-radius:6px; border:1px solid #a7f3d0; display:inline-block;">✓ ${delUnits}</span>`
+              : `<span style="color:var(--cream-400); font-size:12px;">0</span>`}
+          </td>
+          <td style="padding:8px 6px; text-align:center; white-space:nowrap;">
+            ${penUnits > 0
+              ? `<div>
+                   <span style="font-weight:700; font-size:12px; color:#9a3412; background:#fff7ed; padding:2px 7px; border-radius:6px; border:1px solid #fed7aa; display:inline-block;">⏳ ${penUnits}</span>
+                   ${subDetailsHtml}
+                 </div>`
+              : `<span style="color:var(--success); font-weight:700; font-size:11px;">✓ 0</span>`}
+          </td>
+          <td style="padding:8px 8px; text-align:right; font-weight:700; color:var(--cream-900); white-space:nowrap;">
+            ${UI.formatCurrency(totAmt)}
+          </td>
+          <td style="padding:8px 8px; text-align:right; font-weight:700; color:#059669; white-space:nowrap;">
+            ${UI.formatCurrency(paidAmt)}
+          </td>
+          <td style="padding:8px 10px; text-align:right; font-weight:800; color:${pendAmt > 0.01 ? '#dc2626' : '#059669'}; white-space:nowrap;">
+            ${UI.formatCurrency(pendAmt)}
+          </td>
+        </tr>
+      `;
+    }).join('');
+  };
+
+  panel.innerHTML = `
+    <div style="background:linear-gradient(180deg, #ffffff 0%, #fcfbf9 100%); border:1.5px solid var(--primary-200); border-radius:var(--radius-md); padding:12px 14px; box-shadow:var(--shadow-sm);">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:${ordersTotalsCollapsed ? '0' : '10px'};">
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          <span style="font-size:14px; font-weight:800; color:var(--primary-950); display:flex; align-items:center; gap:6px;">
+            <i class="ti ti-sum" style="color:var(--primary-600); font-size:18px;"></i> Totales de Pedidos
+          </span>
+          <span class="badge badge-mint" style="font-size:11px;">${activeOrders.length} pedido(s) • ${grandUnits} artículo(s)</span>
+          ${canceledCount > 0 ? `<span class="badge badge-neutral" style="font-size:10px;">${canceledCount} cancelado(s) excl.</span>` : ''}
+        </div>
+        <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+          ${!ordersTotalsCollapsed ? `
+            <div class="filter-tabs" style="margin-bottom:0;">
+              <button type="button" class="tab-chip ${!isCatMode ? 'active' : ''}" style="font-size:11px; padding:4px 10px;" onclick="switchOrdersTotalsMode('product')">
+                <i class="ti ti-cake"></i> Por Artículo
+              </button>
+              <button type="button" class="tab-chip ${isCatMode ? 'active' : ''}" style="font-size:11px; padding:4px 10px;" onclick="switchOrdersTotalsMode('category')">
+                <i class="ti ti-category"></i> Por Categoría
+              </button>
+            </div>
+          ` : ''}
+          <button type="button" class="btn btn-secondary btn-sm" style="min-height:28px; padding:2px 8px; font-size:11px;" onclick="toggleOrdersTotalsCollapse()">
+            <i class="ti ${ordersTotalsCollapsed ? 'ti-chevron-down' : 'ti-chevron-up'}"></i> ${ordersTotalsCollapsed ? 'Ver Totales' : 'Ocultar'}
+          </button>
+        </div>
+      </div>
+
+      ${!ordersTotalsCollapsed ? `
+        <div class="stats-grid" style="margin-bottom:10px; gap:8px;">
+          <div class="stat-card blue" style="padding:8px 10px;">
+            <span class="stat-label" style="font-size:10px;">Total Pedidos / Unds</span>
+            <span class="stat-value" style="font-size:17px;">${grandUnits} <span style="font-size:11px; font-weight:600;">unds</span></span>
+            <span class="stat-sub" style="font-size:10.5px;">✅ ${grandDelivered} entreg. • ⏳ ${grandPending} pend.</span>
+          </div>
+          <div class="stat-card mint" style="padding:8px 10px;">
+            <span class="stat-label" style="font-size:10px;">Total Monto</span>
+            <span class="stat-value" style="font-size:17px;">${UI.formatCurrency(grandAmount)}</span>
+            <span class="stat-sub" style="font-size:10.5px;">${activeOrders.length} pedido(s) activo(s)</span>
+          </div>
+          <div class="stat-card mint" style="padding:8px 10px;">
+            <span class="stat-label" style="font-size:10px;">Pagado / Abonado</span>
+            <span class="stat-value" style="font-size:17px; color:#059669;">${UI.formatCurrency(grandPaid)}</span>
+            <span class="stat-sub" style="font-size:10.5px;">Cobrado hasta hoy</span>
+          </div>
+          <div class="stat-card ${grandBalance > 0.01 ? 'red' : 'mint'}" style="padding:8px 10px;">
+            <span class="stat-label" style="font-size:10px;">Saldo Pendiente</span>
+            <span class="stat-value" style="font-size:17px; color:${grandBalance > 0.01 ? '#dc2626' : '#059669'};">${UI.formatCurrency(grandBalance)}</span>
+            <span class="stat-sub" style="font-size:10.5px;">${grandBalance > 0.01 ? 'Por cobrar' : 'Todo cancelado'}</span>
+          </div>
+        </div>
+
+        <div style="overflow-x:auto; border:1px solid var(--cream-200); border-radius:var(--radius-sm); background:#fff;">
+          <table style="width:100%; border-collapse:collapse; min-width:650px; font-size:12px;">
+            <thead>
+              <tr style="background:var(--cream-50); border-bottom:2px solid var(--cream-200); color:var(--cream-800); text-transform:uppercase; font-size:10px; letter-spacing:0.4px;">
+                <th style="padding:8px 10px; text-align:left;">${isCatMode ? 'Categoría' : 'Artículo & Categoría'}</th>
+                <th style="padding:8px 6px; text-align:center;">Total Pedido</th>
+                <th style="padding:8px 6px; text-align:center;">Entregados</th>
+                <th style="padding:8px 6px; text-align:center;">Pendientes</th>
+                <th style="padding:8px 8px; text-align:right;">Total</th>
+                <th style="padding:8px 8px; text-align:right;">Pagado</th>
+                <th style="padding:8px 10px; text-align:right;">Saldo Pendiente</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${renderRowsHtml()}
+            </tbody>
+            <tfoot>
+              <tr style="background:var(--cream-50); border-top:2px solid var(--cream-300); font-weight:800; font-size:12px;">
+                <td style="padding:8px 10px; color:var(--cream-900);">TOTAL GENERAL</td>
+                <td style="padding:8px 6px; text-align:center; color:var(--primary-900);">${grandUnits}</td>
+                <td style="padding:8px 6px; text-align:center; color:#059669;">✓ ${grandDelivered}</td>
+                <td style="padding:8px 6px; text-align:center; color:${grandPending > 0 ? '#c2410c' : '#059669'};">${grandPending > 0 ? `⏳ ${grandPending}` : '✓ 0'}</td>
+                <td style="padding:8px 8px; text-align:right; color:var(--cream-900);">${UI.formatCurrency(grandAmount)}</td>
+                <td style="padding:8px 8px; text-align:right; color:#059669;">${UI.formatCurrency(grandPaid)}</td>
+                <td style="padding:8px 10px; text-align:right; color:${grandBalance > 0.01 ? '#dc2626' : '#059669'};">${UI.formatCurrency(grandBalance)}</td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+        <div style="font-size:11px; color:var(--cream-500); margin-top:6px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
+          <span><i class="ti ti-click"></i> Haz clic sobre cualquier fila para filtrar los pedidos de ${isCatMode ? 'esa categoría' : 'ese artículo'}.</span>
+          ${ordersQuickItemFilter ? `
+            <button type="button" class="btn btn-secondary btn-sm" style="min-height:26px; padding:2px 8px; font-size:11px; background:#f0fdfa; border-color:var(--primary-300); color:var(--primary-900);" onclick="clearOrdersQuickItemFilter()">
+              <i class="ti ti-filter-off"></i> Filtrando: <strong>${ordersQuickItemFilter.label}</strong> ✕
+            </button>
+          ` : ''}
+        </div>
+      ` : ''}
+    </div>
+  `;
+}
+
 function renderOrdersList() {
+  renderOrdersTotalsPanel();
+
   const container = document.getElementById('orders-list-container');
   if (AppState.orders.length === 0) {
     const custVal = document.getElementById('orders-customer-filter')?.value || '';
@@ -784,7 +1125,24 @@ function renderOrdersList() {
     container.innerHTML = `<div style="text-align:center; padding:30px; color:var(--cream-500);">No hay pedidos en este período o filtro.${showAllHint}</div>`;
     return;
   }
-  container.innerHTML = AppState.orders.map(order => renderOrderCardHtml(order)).join('');
+
+  let listToRender = AppState.orders;
+  if (ordersQuickItemFilter) {
+    listToRender = AppState.orders.filter(o => (o.items || []).some(it => {
+      if (ordersQuickItemFilter.type === 'product') {
+        return String(it.product_id || it.product_name || 'sin-producto') === ordersQuickItemFilter.key;
+      }
+      const cat = (it.product_category && String(it.product_category).trim()) || 'Sin Categoría';
+      return cat === ordersQuickItemFilter.key;
+    }));
+  }
+
+  if (listToRender.length === 0) {
+    container.innerHTML = `<div style="text-align:center; padding:24px; color:var(--cream-500);">No hay pedidos para el filtro rápido seleccionado. <button class="btn btn-secondary btn-sm" onclick="clearOrdersQuickItemFilter()">Ver todos</button></div>`;
+    return;
+  }
+
+  container.innerHTML = listToRender.map(order => renderOrderCardHtml(order)).join('');
 }
 
 function renderOrderCardHtml(order, isDashboard = false) {
