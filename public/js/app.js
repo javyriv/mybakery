@@ -1153,6 +1153,8 @@ function renderOrderCardHtml(order, isDashboard = false) {
     nextStatusBtn = `<button class="btn btn-accent btn-sm" onclick="advanceOrderStatus('${order.id}', 'LISTO')"><i class="ti ti-package"></i> Listo</button>`;
   } else if (order.status === 'LISTO') {
     nextStatusBtn = `<button class="btn btn-primary btn-sm" onclick="advanceOrderStatus('${order.id}', 'ENTREGADO')"><i class="ti ti-check"></i> Entregar</button>`;
+  } else if (order.status === 'ENTREGADO') {
+    nextStatusBtn = `<button class="btn btn-secondary btn-sm" title="Revertir estado a Pendiente" onclick="revertOrderToPending('${order.id}', '${escapeQuotes(order.order_number)}')"><i class="ti ti-arrow-back-up"></i> Revertir</button>`;
   }
 
   const payBtn = order.pending_balance > 0 
@@ -1251,6 +1253,8 @@ async function openEditOrderModal(orderId) {
   document.getElementById('edit-order-delivery-date').value = order.delivery_date;
   document.getElementById('edit-order-delivery-time').value = order.delivery_time || '14:00';
   document.getElementById('edit-order-delivery-type').value = order.delivery_type || 'RETIRO';
+  const statusEl = document.getElementById('edit-order-status');
+  if (statusEl) statusEl.value = order.status || 'PENDIENTE';
   document.getElementById('edit-order-delivery-address').value = order.delivery_address || '';
   document.getElementById('edit-order-notes').value = order.notes || '';
 
@@ -1269,6 +1273,7 @@ async function submitEditOrder(e) {
   const deliveryDate = document.getElementById('edit-order-delivery-date').value;
   const deliveryTime = document.getElementById('edit-order-delivery-time').value;
   const deliveryType = document.getElementById('edit-order-delivery-type').value;
+  const orderStatus = document.getElementById('edit-order-status')?.value;
   const deliveryAddress = document.getElementById('edit-order-delivery-address').value;
   const notes = document.getElementById('edit-order-notes').value;
 
@@ -1278,7 +1283,8 @@ async function submitEditOrder(e) {
       delivery_time: deliveryTime,
       delivery_type: deliveryType,
       delivery_address: deliveryAddress,
-      notes: notes
+      notes: notes,
+      status: orderStatus
     });
 
     UI.showToast('Pedido actualizado con éxito', 'success');
@@ -1300,6 +1306,11 @@ async function advanceOrderStatus(orderId, newStatus) {
   } catch (err) {
     UI.showToast(err.message, 'error');
   }
+}
+
+async function revertOrderToPending(orderId, orderNumber) {
+  if (!confirm(`¿Deseas revertir el pedido #${orderNumber} al estado PENDIENTE?`)) return;
+  await advanceOrderStatus(orderId, 'PENDIENTE');
 }
 
 // Eliminar pedido
@@ -3782,6 +3793,11 @@ function renderProductOrdersDetailList() {
       nextStatusBtn = `
         <button class="btn btn-primary btn-sm" style="font-size:11px; min-height:30px;" onclick="updateOrderStatusFromProductDetail(${o.order_id}, 'ENTREGADO')">
           <i class="ti ti-check"></i> Marcar Entregado
+        </button>`;
+    } else if (o.status === 'ENTREGADO') {
+      nextStatusBtn = `
+        <button class="btn btn-secondary btn-sm" style="font-size:11px; min-height:30px;" onclick="if(confirm('¿Revertir pedido #${escapeQuotes(o.order_number)} a PENDIENTE?')) updateOrderStatusFromProductDetail(${o.order_id}, 'PENDIENTE')">
+          <i class="ti ti-arrow-back-up"></i> Revertir a Pendiente
         </button>`;
     }
 

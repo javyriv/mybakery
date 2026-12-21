@@ -411,20 +411,23 @@ router.patch('/:id/status', (req, res) => {
     }
 });
 
-// Actualizar información del pedido (fecha, hora, notas)
+// Actualizar información del pedido (fecha, hora, estado, notas)
 router.put('/:id', (req, res) => {
     try {
         const { id } = req.params;
-        const { delivery_date, delivery_time, delivery_type, delivery_address, notes } = req.body;
+        const { delivery_date, delivery_time, delivery_type, delivery_address, notes, status } = req.body;
+        const validStatuses = ['PENDIENTE', 'EN_PREPARACION', 'LISTO', 'ENTREGADO', 'CANCELADO'];
 
         const current = get('SELECT * FROM orders WHERE id = ?', [id]);
         if (!current) {
             return res.status(404).json({ error: 'Pedido no encontrado' });
         }
 
+        const nextStatus = (status && validStatuses.includes(status)) ? status : current.status;
+
         run(`
             UPDATE orders
-            SET delivery_date = ?, delivery_time = ?, delivery_type = ?, delivery_address = ?, notes = ?, updated_at = CURRENT_TIMESTAMP
+            SET delivery_date = ?, delivery_time = ?, delivery_type = ?, delivery_address = ?, notes = ?, status = ?, updated_at = CURRENT_TIMESTAMP
             WHERE id = ?
         `, [
             delivery_date || current.delivery_date,
@@ -432,6 +435,7 @@ router.put('/:id', (req, res) => {
             delivery_type || current.delivery_type,
             delivery_address !== undefined ? delivery_address : current.delivery_address,
             notes !== undefined ? notes : current.notes,
+            nextStatus,
             id
         ]);
 
