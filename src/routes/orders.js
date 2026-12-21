@@ -169,7 +169,7 @@ router.get('/', (req, res) => {
             const orderIds = orders.map(o => o.id);
             const placeholders = orderIds.map(() => '?').join(',');
             const allItems = query(`
-                SELECT oi.id, oi.order_id, oi.product_id, oi.quantity, oi.unit_price, oi.subtotal, oi.notes, p.name as product_name, p.category as product_category
+                SELECT oi.id, oi.order_id, oi.product_id, oi.quantity, oi.unit_price, oi.subtotal, oi.notes, p.name as product_name, p.category as product_category, COALESCE(p.yield_unit, 'unidad') as yield_unit
                 FROM order_items oi
                 JOIN products p ON oi.product_id = p.id
                 WHERE oi.order_id IN (${placeholders})
