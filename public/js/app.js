@@ -1192,11 +1192,20 @@ function renderOrderCardHtml(order, isDashboard = false) {
       </div>
     ` : '');
 
+  const isAssocOrder = order.sale_type === 'ASOCIACION';
+  const saleBadgeHtml = isAssocOrder
+    ? `<span class="badge" style="background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe; font-size:10.5px; padding:2px 7px; font-weight:700;"><i class="ti ti-building-bank"></i> ${order.association_name || 'Asociación'}${order.effective_commission_pct !== undefined && order.effective_commission_pct !== null ? ` (${order.effective_commission_pct}%)` : ''}</span>`
+    : `<span class="badge" style="background:var(--cream-100); color:var(--cream-700); border:1px solid var(--cream-300); font-size:10.5px; padding:2px 7px; font-weight:600;"><i class="ti ti-shopping-bag"></i> Venta Directa</span>`;
+
   return `
     <div class="item-card">
       <div class="item-card-top">
         <div>
-          <div class="item-card-title">${order.customer_name} <span style="font-weight:400; color:var(--cream-500); font-size:12px;">#${order.order_number}</span></div>
+          <div class="item-card-title" style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+            <span>${order.customer_name}</span>
+            <span style="font-weight:400; color:var(--cream-500); font-size:12px;">#${order.order_number}</span>
+            ${saleBadgeHtml}
+          </div>
           <div class="item-card-meta">
             📅 ${UI.formatDate(order.delivery_date)} • ⏰ ${order.delivery_time || '12:00'} • ${order.delivery_type === 'DOMICILIO' ? '🛵 Domicilio' : '🏠 Retiro'}
           </div>
@@ -1258,8 +1267,30 @@ async function openEditOrderModal(orderId) {
   document.getElementById('edit-order-delivery-address').value = order.delivery_address || '';
   document.getElementById('edit-order-notes').value = order.notes || '';
 
+  populateAssociationSelects();
+  const editSaleSel = document.getElementById('edit-order-sale-type');
+  const editAssocSel = document.getElementById('edit-order-association-select');
+  if (editSaleSel) editSaleSel.value = order.sale_type === 'ASOCIACION' ? 'ASOCIACION' : 'VENTA_DIRECTA';
+  if (editAssocSel) {
+    if (order.association_id) {
+      editAssocSel.value = String(order.association_id);
+    } else if (order.association_name) {
+      const m = (AppState.associations || []).find(a => (a.name || '').trim().toLowerCase() === order.association_name.trim().toLowerCase());
+      editAssocSel.value = m ? String(m.id) : '';
+    } else {
+      editAssocSel.value = '';
+    }
+  }
+  toggleEditOrderSaleTypeFields();
+
   toggleEditOrderAddressField();
   UI.openModal('modal-edit-order');
+}
+
+function toggleEditOrderSaleTypeFields() {
+  const saleType = document.getElementById('edit-order-sale-type')?.value || 'VENTA_DIRECTA';
+  const group = document.getElementById('edit-order-association-group');
+  if (group) group.style.display = saleType === 'ASOCIACION' ? 'block' : 'none';
 }
 
 function toggleEditOrderAddressField() {
@@ -1276,6 +1307,17 @@ async function submitEditOrder(e) {
   const orderStatus = document.getElementById('edit-order-status')?.value;
   const deliveryAddress = document.getElementById('edit-order-delivery-address').value;
   const notes = document.getElementById('edit-order-notes').value;
+  const saleType = document.getElementById('edit-order-sale-type')?.value || 'VENTA_DIRECTA';
+  const assocSel = document.getElementById('edit-order-association-select');
+  const assocId = (saleType === 'ASOCIACION' && assocSel && assocSel.value) ? assocSel.value : null;
+
+  if (saleType === 'ASOCIACION' && !assocId && (AppState.associations || []).length > 0) {
+    UI.showToast('Por favor selecciona la asociación para este pedido.', 'warning');
+    if (assocSel) assocSel.focus();
+    return;
+  }
+
+  const assocObj = assocId ? (AppState.associations || []).find(a => String(a.id) === String(assocId)) : null;
 
   try {
     await API.updateOrder(orderId, {
@@ -1284,14 +1326,24 @@ async function submitEditOrder(e) {
       delivery_type: deliveryType,
       delivery_address: deliveryAddress,
       notes: notes,
-      status: orderStatus
+      status: orderStatus,
+      sale_type: saleType,
+      association_id: assocId ? Number(assocId) : null,
+      association_name: assocObj ? assocObj.name : '',
+      association_commission_pct: assocObj ? parseFloat(assocObj.commission_pct) : null
     });
 
     UI.showToast('Pedido actualizado con éxito', 'success');
     UI.closeModal('modal-edit-order');
+    await Promise.all([refreshCustomersState(), refreshAssociationsState()]);
 
     if (AppState.currentView === 'dashboard') loadDashboard();
     else if (AppState.currentView === 'orders') loadOrders();
+    else if (AppState.currentView === 'customers') {
+      renderCustomersList();
+      renderAssociationsList();
+      if (activeCustomersSubTab === 'status') loadCustomerStatusReport();
+    }
   } catch (err) {
     UI.showToast(err.message, 'error');
   }
@@ -1363,14 +1415,16 @@ function populateCustomerStatusSelect() {
 
 function populateAssociationSelects() {
   const list = [...(AppState.associations || [])].sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+  const optionsHtml = '<option value="">-- Seleccionar Asociación --</option>' +
+    list.map(a => `<option value="${a.id}" data-pct="${a.commission_pct}" data-name="${escapeQuotes(a.name)}">${a.name} (${a.commission_pct}%)</option>`).join('');
 
-  const custAssocSel = document.getElementById('cust-association-select');
-  if (custAssocSel) {
-    const prev = custAssocSel.value;
-    custAssocSel.innerHTML = '<option value="">-- Seleccionar Asociación --</option>' +
-      list.map(a => `<option value="${a.id}" data-pct="${a.commission_pct}" data-name="${escapeQuotes(a.name)}">${a.name} (${a.commission_pct}%)</option>`).join('');
-    if (prev && list.some(a => String(a.id) === String(prev))) custAssocSel.value = prev;
-  }
+  ['cust-association-select', 'order-association-select', 'edit-order-association-select'].forEach(id => {
+    const sel = document.getElementById(id);
+    if (!sel) return;
+    const prev = sel.value;
+    sel.innerHTML = optionsHtml;
+    if (prev && list.some(a => String(a.id) === String(prev))) sel.value = prev;
+  });
 
   const statusAssocSel = document.getElementById('cust-status-association-filter');
   if (statusAssocSel) {
@@ -1474,13 +1528,14 @@ function renderAssociationsList() {
   }).join('');
 }
 
-function openNewAssociationModal(fromCustomer = false) {
+function openNewAssociationModal(source = false) {
   document.getElementById('form-association').reset();
   document.getElementById('assoc-edit-id').value = '';
-  document.getElementById('assoc-from-customer').value = fromCustomer ? 'true' : 'false';
+  const sourceKey = source === true ? 'customer' : (source || 'false');
+  document.getElementById('assoc-from-customer').value = sourceKey;
   document.getElementById('assoc-pct-input').value = getDefaultAssociationPct();
   document.getElementById('modal-association-title').innerHTML = '<i class="ti ti-building-bank"></i> Nueva Asociación';
-  document.getElementById('btn-save-association').innerHTML = fromCustomer
+  document.getElementById('btn-save-association').innerHTML = sourceKey !== 'false'
     ? '<i class="ti ti-check"></i> Guardar y Seleccionar'
     : '<i class="ti ti-check"></i> Guardar Asociación';
   UI.openModal('modal-association');
@@ -1506,7 +1561,7 @@ function openEditAssociationModal(assocId) {
 async function submitAssociation(e) {
   e.preventDefault();
   const editId = document.getElementById('assoc-edit-id').value;
-  const fromCustomer = document.getElementById('assoc-from-customer')?.value === 'true';
+  const sourceKey = document.getElementById('assoc-from-customer')?.value || 'false';
   const payload = {
     name: document.getElementById('assoc-name-input').value.trim(),
     contact_name: document.getElementById('assoc-contact-input').value.trim(),
@@ -1532,11 +1587,28 @@ async function submitAssociation(e) {
     renderAssociationsList();
     renderCustomersList();
 
-    if (fromCustomer && saved && saved.id) {
-      const sel = document.getElementById('cust-association-select');
-      if (sel) {
-        sel.value = String(saved.id);
-        onCustomerAssociationSelectChange();
+    if (saved && saved.id) {
+      if (sourceKey === 'true' || sourceKey === 'customer') {
+        const sel = document.getElementById('cust-association-select');
+        if (sel) {
+          sel.value = String(saved.id);
+          onCustomerAssociationSelectChange();
+        }
+      } else if (sourceKey === 'order') {
+        const saleSel = document.getElementById('order-sale-type');
+        const sel = document.getElementById('order-association-select');
+        if (saleSel) saleSel.value = 'ASOCIACION';
+        toggleOrderSaleTypeFields();
+        if (sel) {
+          sel.value = String(saved.id);
+          updateOrderAssociationHint();
+        }
+      } else if (sourceKey === 'edit-order') {
+        const saleSel = document.getElementById('edit-order-sale-type');
+        const sel = document.getElementById('edit-order-association-select');
+        if (saleSel) saleSel.value = 'ASOCIACION';
+        toggleEditOrderSaleTypeFields();
+        if (sel) sel.value = String(saved.id);
       }
     }
 
@@ -2576,17 +2648,19 @@ function renderStatementDocument(ctx) {
     const orders = ctx.orders || [];
     const payments = ctx.payments || [];
     const unpaid = c.unpaid_dates || [];
-    const isAssoc = c.client_type === 'ASOCIACION';
+    const hasAssocOrders = orders.some(o => o.sale_type === 'ASOCIACION') || (c.association_commission_amount || 0) > 0 || (c.association_sales || 0) > 0;
+    const isAssoc = c.client_type === 'ASOCIACION' || hasAssocOrders;
     const effPct = c.effective_commission_pct || 0;
+    const assocSalesAmt = (c.association_sales !== undefined && c.association_sales !== null) ? c.association_sales : (c.client_type === 'ASOCIACION' ? c.total_purchases : 0);
 
-    const assocBlock = isAssoc ? `
+    const assocBlock = (hasAssocOrders || c.client_type === 'ASOCIACION') ? `
       <div style="background:#eff6ff; border:1px solid #bfdbfe; border-radius:6px; padding:10px 12px; margin-bottom:14px;">
         <div style="font-size:11px; font-weight:800; color:#1e40af; text-transform:uppercase; margin-bottom:6px;">
-          Retribución de Venta por Asociación — ${c.association_name || 'Asociación'} (${effPct}%)
+          Retribución de Ventas por Asociación${c.association_name ? ` — ${c.association_name}` : ''}
         </div>
         <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:8px; font-size:12px;">
-          <div><span style="color:#475569; font-size:10px; display:block;">Ventas del Período</span><strong>${UI.formatCurrency(c.total_purchases)}</strong></div>
-          <div><span style="color:#1d4ed8; font-size:10px; display:block;">Retribución (${effPct}%)</span><strong style="color:#1d4ed8;">${UI.formatCurrency(c.association_commission_amount || 0)}</strong></div>
+          <div><span style="color:#475569; font-size:10px; display:block;">Ventas por Asociación</span><strong>${UI.formatCurrency(assocSalesAmt)}</strong></div>
+          <div><span style="color:#1d4ed8; font-size:10px; display:block;">Retribución Total</span><strong style="color:#1d4ed8;">${UI.formatCurrency(c.association_commission_amount || 0)}</strong></div>
           <div><span style="color:#065f46; font-size:10px; display:block;">Neto Panadería</span><strong style="color:#059669;">${UI.formatCurrency(c.net_bakery_amount || 0)}</strong></div>
         </div>
       </div>
@@ -2610,14 +2684,17 @@ function renderStatementDocument(ctx) {
       const balance = Math.max(0, Math.round(((parseFloat(o.total_amount) || 0) - (parseFloat(o.total_paid) || 0)) * 100) / 100);
       const isCanceled = o.status === 'CANCELADO';
       const itemsStr = (o.items || []).map(it => `${it.quantity}x ${it.product_name}`).join(', ') || 'Pedido';
+      const channelLabel = o.sale_type === 'ASOCIACION'
+        ? `<div style="font-size:9.5px; color:#1d4ed8; font-weight:700;">🏢 ${o.association_name || 'Asociación'} (${o.effective_commission_pct || 0}%)</div>`
+        : `<div style="font-size:9.5px; color:#64748b;">🛍️ Venta Directa</div>`;
       return `
         <tr style="border-bottom:1px solid #e2e8f0; ${isCanceled ? 'color:#94a3b8; text-decoration:line-through;' : ''}">
-          <td style="padding:7px 6px; white-space:nowrap;"><strong>${UI.formatDate(o.delivery_date)}</strong><div style="font-size:10px; color:#64748b;">#${o.order_number}</div></td>
+          <td style="padding:7px 6px; white-space:nowrap;"><strong>${UI.formatDate(o.delivery_date)}</strong><div style="font-size:10px; color:#64748b;">#${o.order_number}</div>${channelLabel}</td>
           <td style="padding:7px 6px; font-size:11px;">${itemsStr}</td>
           <td style="padding:7px 6px; text-align:right; font-weight:600;">${UI.formatCurrency(o.total_amount)}</td>
           <td style="padding:7px 6px; text-align:right; color:#059669; font-weight:600;">${UI.formatCurrency(o.total_paid)}</td>
           <td style="padding:7px 6px; text-align:right; font-weight:700; color:${!isCanceled && balance > 0.01 ? '#dc2626' : '#059669'};">${isCanceled ? 'Cancelado' : UI.formatCurrency(balance)}</td>
-          ${isAssoc ? `<td style="padding:7px 6px; text-align:right; color:#1d4ed8; font-size:11px;">${isCanceled ? '—' : UI.formatCurrency(o.order_commission || 0)}</td>` : ''}
+          ${isAssoc ? `<td style="padding:7px 6px; text-align:right; color:#1d4ed8; font-size:11px;">${isCanceled || o.sale_type !== 'ASOCIACION' ? '—' : UI.formatCurrency(o.order_commission || 0)}</td>` : ''}
         </tr>
       `;
     }).join('') : `<tr><td colspan="${isAssoc ? 6 : 5}" style="padding:14px; text-align:center; color:#64748b;">Sin compras en este período.</td></tr>`;
@@ -4401,6 +4478,14 @@ function openNewOrderModal(preselectedCustomerId = null) {
   }
   UI.syncSearchableSelect('order-customer-select');
 
+  // Tipo de venta y asociación del pedido (se preselecciona según el cliente, pero es 100% modificable por pedido)
+  populateAssociationSelects();
+  const orderSaleSel = document.getElementById('order-sale-type');
+  const orderAssocSel = document.getElementById('order-association-select');
+  if (orderSaleSel) orderSaleSel.value = 'VENTA_DIRECTA';
+  if (orderAssocSel) orderAssocSel.value = '';
+  onOrderCustomerSelectChange();
+
   // Fecha de entrega por defecto: Hoy
   document.getElementById('order-delivery-date').value = new Date().toISOString().split('T')[0];
   document.getElementById('order-delivery-time').value = '15:00';
@@ -4422,6 +4507,69 @@ function openNewOrderModal(preselectedCustomerId = null) {
 
 function openNewOrderWithCustomer(customerId) {
   openNewOrderModal(customerId);
+}
+
+function onOrderCustomerSelectChange() {
+  const customerId = document.getElementById('order-customer-select')?.value;
+  const saleSel = document.getElementById('order-sale-type');
+  const assocSel = document.getElementById('order-association-select');
+  if (!saleSel) return;
+
+  if (!customerId) {
+    saleSel.value = 'VENTA_DIRECTA';
+    if (assocSel) assocSel.value = '';
+    toggleOrderSaleTypeFields();
+    return;
+  }
+
+  const cust = (AppState.customers || []).find(c => String(c.id) === String(customerId));
+  if (cust && (cust.client_type || 'VENTA_DIRECTA') === 'ASOCIACION') {
+    saleSel.value = 'ASOCIACION';
+    if (assocSel) {
+      if (cust.association_id) {
+        assocSel.value = String(cust.association_id);
+      } else if (cust.association_name) {
+        const match = (AppState.associations || []).find(a => (a.name || '').trim().toLowerCase() === cust.association_name.trim().toLowerCase());
+        assocSel.value = match ? String(match.id) : '';
+      } else {
+        assocSel.value = '';
+      }
+    }
+  } else {
+    saleSel.value = 'VENTA_DIRECTA';
+    if (assocSel) assocSel.value = '';
+  }
+  toggleOrderSaleTypeFields();
+}
+
+function toggleOrderSaleTypeFields() {
+  const saleType = document.getElementById('order-sale-type')?.value || 'VENTA_DIRECTA';
+  const group = document.getElementById('order-association-group');
+  if (group) group.style.display = saleType === 'ASOCIACION' ? 'block' : 'none';
+  if (saleType === 'ASOCIACION') {
+    populateAssociationSelects();
+    const assocSel = document.getElementById('order-association-select');
+    if (assocSel && !assocSel.value && (AppState.associations || []).length === 1) {
+      assocSel.value = String(AppState.associations[0].id);
+    }
+    updateOrderAssociationHint();
+  }
+}
+
+function updateOrderAssociationHint() {
+  const hint = document.getElementById('order-association-pct-hint');
+  const assocSel = document.getElementById('order-association-select');
+  if (!hint) return;
+  if (!assocSel || !assocSel.value) {
+    hint.textContent = (AppState.associations || []).length === 0
+      ? 'No hay asociaciones registradas aún. Pulsa "+ Nueva" para crear una.'
+      : `Selecciona la asociación correspondiente (retribución por defecto: ${getDefaultAssociationPct()}%).`;
+    return;
+  }
+  const opt = assocSel.options[assocSel.selectedIndex];
+  const pct = opt?.dataset?.pct ?? getDefaultAssociationPct();
+  const name = opt?.dataset?.name || '';
+  hint.textContent = `Este pedido se registrará a través de ${name} con ${pct}% de retribución (no cambia los demás pedidos del cliente).`;
 }
 
 function toggleOrderAddressField() {
@@ -4491,6 +4639,18 @@ async function submitNewOrder(e) {
   const deliveryType = document.getElementById('order-delivery-type').value;
   const deliveryAddress = document.getElementById('order-delivery-address').value;
   const notes = document.getElementById('order-notes').value;
+  const saleType = document.getElementById('order-sale-type')?.value || 'VENTA_DIRECTA';
+  const assocSel = document.getElementById('order-association-select');
+  const assocId = (saleType === 'ASOCIACION' && assocSel && assocSel.value) ? assocSel.value : null;
+
+  if (saleType === 'ASOCIACION' && !assocId && (AppState.associations || []).length > 0) {
+    UI.showToast('Por favor selecciona la asociación para este pedido.', 'warning');
+    if (assocSel) assocSel.focus();
+    return;
+  }
+
+  const assocObj = assocId ? (AppState.associations || []).find(a => String(a.id) === String(assocId)) : null;
+
   const initialPayAmount = parseFloat(document.getElementById('order-initial-pay-amount').value) || 0;
   const initialPayMethod = document.getElementById('order-initial-pay-method').value;
   const deductNow = false;
@@ -4519,6 +4679,10 @@ async function submitNewOrder(e) {
     delivery_type: deliveryType,
     delivery_address: deliveryAddress,
     notes: notes,
+    sale_type: saleType,
+    association_id: assocId ? Number(assocId) : null,
+    association_name: assocObj ? assocObj.name : '',
+    association_commission_pct: assocObj ? parseFloat(assocObj.commission_pct) : null,
     items: items,
     initial_payment: initialPayAmount > 0 ? {
       amount: initialPayAmount,
@@ -4541,11 +4705,12 @@ async function submitNewOrder(e) {
     UI.showToast(`¡Pedido #${created.order_number} registrado con éxito!`, 'success');
 
     // Refrescar vistas inmediatamente
-    refreshCustomersState().finally(() => {
+    Promise.all([refreshCustomersState(), refreshAssociationsState()]).finally(() => {
       if (AppState.currentView === 'dashboard') loadDashboard();
       else if (AppState.currentView === 'orders') loadOrders();
       else if (AppState.currentView === 'customers') {
         renderCustomersList();
+        renderAssociationsList();
         if (activeCustomersSubTab === 'status') loadCustomerStatusReport();
       }
     });
@@ -6406,7 +6571,7 @@ async function openNewInvoiceModal(mode = 'CLIENTE', preselectOpts = {}) {
     await loadPendingOrdersForInvoiceModal(preselectOpts.precheckOrderId || null);
   } else if (mode === 'ASOCIACION' && preselectOpts.associationId && assocSel) {
     assocSel.value = String(preselectOpts.associationId);
-    await loadPendingOrdersForInvoiceModal(null);
+    await loadPendingOrdersForInvoiceModal(preselectOpts.precheckOrderId || null);
   } else {
     document.getElementById('inv-orders-checklist').innerHTML = '<div style="text-align:center; padding:16px; font-size:12px; color:var(--cream-500);">Selecciona un cliente o asociación para cargar sus pedidos.</div>';
     recalculateInvoicePreviewTotals();
@@ -6420,11 +6585,19 @@ async function openInvoiceFromOrder(orderId) {
     let order = (AppState.orders || []).find(o => String(o.id) === String(orderId));
     if (!order) order = await API.getOrder(orderId);
     if (!order) return;
-    await openNewInvoiceModal('CLIENTE', {
-      customerId: order.customer_id,
-      precheckOrderId: order.id,
-      includeInvoiced: true
-    });
+    if (order.sale_type === 'ASOCIACION' && order.association_id) {
+      await openNewInvoiceModal('ASOCIACION', {
+        associationId: order.association_id,
+        precheckOrderId: order.id,
+        includeInvoiced: true
+      });
+    } else {
+      await openNewInvoiceModal('CLIENTE', {
+        customerId: order.customer_id,
+        precheckOrderId: order.id,
+        includeInvoiced: true
+      });
+    }
   } catch (err) {
     UI.showToast('Error preparando factura del pedido: ' + err.message, 'error');
   }
@@ -6523,6 +6696,9 @@ async function loadPendingOrdersForInvoiceModal(precheckOrderId = null) {
                 <div style="font-weight:700; color:var(--cream-900);">
                   📅 ${UI.formatDate(o.delivery_date)} • #${o.order_number}
                   ${mode === 'ASOCIACION' ? ` • <span style="color:var(--primary-800);">${o.customer_name}</span>` : ''}
+                  ${o.sale_type === 'ASOCIACION'
+                    ? `<span class="badge badge-info" style="font-size:9px; margin-left:4px;">🏢 ${o.association_name || 'Asociación'}</span>`
+                    : `<span class="badge badge-neutral" style="font-size:9px; margin-left:4px;">🛍️ Directa</span>`}
                   ${o.already_invoiced ? `<span class="badge badge-warning" style="font-size:9px; margin-left:4px;">Facturado #${o.invoice_number}</span>` : ''}
                 </div>
                 <div style="font-size:11px; color:var(--cream-600);">${itemsText}</div>

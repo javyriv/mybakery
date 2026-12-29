@@ -1,6 +1,11 @@
 const express = require('express');
 const router = express.Router();
 const { query, get, run, transaction } = require('../database/db');
+const {
+    getDefaultAssociationCommissionPct,
+    buildAssociationMap,
+    resolveOrderSaleMeta
+} = require('../utils/orderSaleHelper');
 
 // Control de descuento de inventario desactivado temporalmente a solicitud del usuario
 const INVENTORY_CONTROL_ENABLED = false;
@@ -102,9 +107,17 @@ router.get('/', (req, res) => {
                 (o.total_amount - o.total_paid) as pending_balance,
                 o.inventory_deducted,
                 o.notes,
+                o.sale_type,
+                o.association_id,
+                o.association_name,
+                o.association_commission_pct,
                 o.created_at,
                 c.name as customer_name,
                 c.phone as customer_phone,
+                COALESCE(c.client_type, 'VENTA_DIRECTA') as customer_client_type,
+                c.association_id as customer_association_id,
+                COALESCE(c.association_name, '') as customer_association_name,
+                c.association_commission_pct as customer_association_commission_pct,
                 (SELECT COUNT(*) FROM order_items WHERE order_id = o.id) as items_count
             FROM orders o
             JOIN customers c ON o.customer_id = c.id
@@ -165,6 +178,8 @@ router.get('/', (req, res) => {
         }
 
         const orders = query(sql, params);
+        const defaultPct = getDefaultAssociationCommissionPct(get);
+        const assocMap = buildAssociationMap(query('SELECT * FROM associations'));
         if (orders.length > 0) {
             const orderIds = orders.map(o => o.id);
             const placeholders = orderIds.map(() => '?').join(',');
@@ -181,6 +196,16 @@ router.get('/', (req, res) => {
             }
             for (const o of orders) {
                 o.items = itemsByOrder[o.id] || [];
+                const saleMeta = resolveOrderSaleMeta(o, {
+                    client_type: o.customer_client_type,
+                    association_id: o.customer_association_id,
+                    association_name: o.customer_association_name,
+                    association_commission_pct: o.customer_association_commission_pct
+                }, assocMap, defaultPct);
+                o.sale_type = saleMeta.sale_type;
+                o.association_id = saleMeta.association_id;
+                o.association_name = saleMeta.association_name;
+                o.effective_commission_pct = saleMeta.effective_commission_pct;
             }
         }
         res.json(orders);
@@ -201,7 +226,11 @@ router.get('/:id', (req, res) => {
                 c.name as customer_name,
                 c.phone as customer_phone,
                 c.email as customer_email,
-                c.address as customer_default_address
+                c.address as customer_default_address,
+                COALESCE(c.client_type, 'VENTA_DIRECTA') as customer_client_type,
+                c.association_id as customer_association_id,
+                COALESCE(c.association_name, '') as customer_association_name,
+                c.association_commission_pct as customer_association_commission_pct
             FROM orders o
             JOIN customers c ON o.customer_id = c.id
             WHERE o.id = ?
@@ -210,6 +239,19 @@ router.get('/:id', (req, res) => {
         if (!order) {
             return res.status(404).json({ error: 'Pedido no encontrado' });
         }
+
+        const defaultPct = getDefaultAssociationCommissionPct(get);
+        const assocMap = buildAssociationMap(query('SELECT * FROM associations'));
+        const saleMeta = resolveOrderSaleMeta(order, {
+            client_type: order.customer_client_type,
+            association_id: order.customer_association_id,
+            association_name: order.customer_association_name,
+            association_commission_pct: order.customer_association_commission_pct
+        }, assocMap, defaultPct);
+        order.sale_type = saleMeta.sale_type;
+        order.association_id = saleMeta.association_id;
+        order.association_name = saleMeta.association_name;
+        order.effective_commission_pct = saleMeta.effective_commission_pct;
 
         const items = query(`
             SELECT 
@@ -247,6 +289,10 @@ router.post('/', (req, res) => {
             delivery_type,
             delivery_address,
             notes,
+            sale_type,
+            association_id,
+            association_name,
+            association_commission_pct,
             items, // Array de { product_id, quantity, unit_price, notes }
             initial_payment, // Opcional { amount, payment_method, reference }
             deduct_inventory_now
@@ -255,6 +301,23 @@ router.post('/', (req, res) => {
         if (!customer_id || !delivery_date || !Array.isArray(items) || items.length === 0) {
             return res.status(400).json({ error: 'Cliente, fecha de entrega y al menos un producto son obligatorios' });
         }
+
+        // Resolver canal de venta (Venta Directa vs Asociación) para este pedido
+        const customerRow = get('SELECT * FROM customers WHERE id = ?', [customer_id]);
+        const defaultPct = getDefaultAssociationCommissionPct(get);
+        const assocMap = buildAssociationMap(query('SELECT * FROM associations'));
+        let resolvedSale;
+        if (sale_type === 'ASOCIACION' || sale_type === 'VENTA_DIRECTA') {
+            resolvedSale = resolveOrderSaleMeta({
+                sale_type,
+                association_id: sale_type === 'ASOCIACION' ? (association_id || null) : null,
+                association_name: sale_type === 'ASOCIACION' ? (association_name || '') : '',
+                association_commission_pct: sale_type === 'ASOCIACION' ? association_commission_pct : null
+            }, customerRow, assocMap, defaultPct);
+        } else {
+            resolvedSale = resolveOrderSaleMeta({}, customerRow, assocMap, defaultPct);
+        }
+        const savedOrderCommissionPct = resolvedSale.sale_type === 'ASOCIACION' ? resolvedSale.effective_commission_pct : null;
 
         // Generar número de pedido único legible (ej: PED-2026-0005)
         const year = new Date().getFullYear();
@@ -312,8 +375,9 @@ router.post('/', (req, res) => {
                 INSERT INTO orders (
                     order_number, customer_id, delivery_date, delivery_time, delivery_type, 
                     delivery_address, status, payment_status, total_amount, total_cost, 
-                    total_paid, inventory_deducted, notes
-                ) VALUES (?, ?, ?, ?, ?, ?, 'PENDIENTE', ?, ?, ?, ?, 0, ?)
+                    total_paid, inventory_deducted, notes,
+                    sale_type, association_id, association_name, association_commission_pct
+                ) VALUES (?, ?, ?, ?, ?, ?, 'PENDIENTE', ?, ?, ?, ?, 0, ?, ?, ?, ?, ?)
             `, [
                 orderNumber,
                 customer_id,
@@ -325,7 +389,11 @@ router.post('/', (req, res) => {
                 totalAmount,
                 totalCost,
                 initialAmount,
-                notes || ''
+                notes || '',
+                resolvedSale.sale_type,
+                resolvedSale.association_id,
+                resolvedSale.association_name,
+                savedOrderCommissionPct
             ]);
 
             orderId = orderResult.lastInsertRowid;
@@ -411,11 +479,11 @@ router.patch('/:id/status', (req, res) => {
     }
 });
 
-// Actualizar información del pedido (fecha, hora, estado, notas)
+// Actualizar información del pedido (fecha, hora, estado, tipo de venta, asociación, notas)
 router.put('/:id', (req, res) => {
     try {
         const { id } = req.params;
-        const { delivery_date, delivery_time, delivery_type, delivery_address, notes, status } = req.body;
+        const { delivery_date, delivery_time, delivery_type, delivery_address, notes, status, sale_type, association_id, association_name, association_commission_pct } = req.body;
         const validStatuses = ['PENDIENTE', 'EN_PREPARACION', 'LISTO', 'ENTREGADO', 'CANCELADO'];
 
         const current = get('SELECT * FROM orders WHERE id = ?', [id]);
@@ -425,9 +493,32 @@ router.put('/:id', (req, res) => {
 
         const nextStatus = (status && validStatuses.includes(status)) ? status : current.status;
 
+        let nextSaleType = current.sale_type;
+        let nextAssocId = current.association_id;
+        let nextAssocName = current.association_name || '';
+        let nextAssocPct = current.association_commission_pct;
+
+        if (sale_type === 'VENTA_DIRECTA' || sale_type === 'ASOCIACION') {
+            const customerRow = get('SELECT * FROM customers WHERE id = ?', [current.customer_id]);
+            const defaultPct = getDefaultAssociationCommissionPct(get);
+            const assocMap = buildAssociationMap(query('SELECT * FROM associations'));
+            const resolved = resolveOrderSaleMeta({
+                sale_type,
+                association_id: sale_type === 'ASOCIACION' ? (association_id || null) : null,
+                association_name: sale_type === 'ASOCIACION' ? (association_name || '') : '',
+                association_commission_pct: sale_type === 'ASOCIACION' ? association_commission_pct : null
+            }, customerRow, assocMap, defaultPct);
+            nextSaleType = resolved.sale_type;
+            nextAssocId = resolved.association_id;
+            nextAssocName = resolved.association_name;
+            nextAssocPct = resolved.sale_type === 'ASOCIACION' ? resolved.effective_commission_pct : null;
+        }
+
         run(`
             UPDATE orders
-            SET delivery_date = ?, delivery_time = ?, delivery_type = ?, delivery_address = ?, notes = ?, status = ?, updated_at = CURRENT_TIMESTAMP
+            SET delivery_date = ?, delivery_time = ?, delivery_type = ?, delivery_address = ?, notes = ?, status = ?,
+                sale_type = ?, association_id = ?, association_name = ?, association_commission_pct = ?,
+                updated_at = CURRENT_TIMESTAMP
             WHERE id = ?
         `, [
             delivery_date || current.delivery_date,
@@ -436,6 +527,10 @@ router.put('/:id', (req, res) => {
             delivery_address !== undefined ? delivery_address : current.delivery_address,
             notes !== undefined ? notes : current.notes,
             nextStatus,
+            nextSaleType,
+            nextAssocId,
+            nextAssocName,
+            nextAssocPct,
             id
         ]);
 

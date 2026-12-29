@@ -1,6 +1,12 @@
 const express = require('express');
 const router = express.Router();
 const { query, get, run, transaction } = require('../database/db');
+const {
+    getDefaultAssociationCommissionPct,
+    buildAssociationMap,
+    resolveOrderSaleMeta,
+    orderMatchesAssociation
+} = require('../utils/orderSaleHelper');
 
 // Helper para calcular filtro de fechas reutilizable
 function buildDateFilter(paramsObj) {
@@ -53,50 +59,57 @@ router.get('/', (req, res) => {
         const associations = query(`
             SELECT * FROM associations ORDER BY name ASC
         `);
+        const assocMap = buildAssociationMap(associations);
+        const defaultPct = getDefaultAssociationCommissionPct(get);
 
-        const customers = query(`
+        const allCustomers = query(`
             SELECT id, name, client_type, association_id, association_name, association_commission_pct
             FROM customers
-            WHERE COALESCE(client_type, 'VENTA_DIRECTA') = 'ASOCIACION'
         `);
+        const customerById = {};
+        for (const c of allCustomers) customerById[String(c.id)] = c;
 
         const orders = query(`
-            SELECT id, customer_id, status, total_amount, total_paid
+            SELECT id, customer_id, status, total_amount, total_paid, sale_type, association_id, association_name, association_commission_pct
             FROM orders
             WHERE status != 'CANCELADO'
-        `);
+        `).map(o => {
+            const cust = customerById[String(o.customer_id)];
+            const meta = resolveOrderSaleMeta(o, cust, assocMap, defaultPct);
+            return { ...o, ...meta };
+        });
 
         const enriched = associations.map(a => {
-            const assocClients = customers.filter(c =>
-                (c.association_id !== null && String(c.association_id) === String(a.id)) ||
-                (!c.association_id && c.association_name && c.association_name.trim().toLowerCase() === a.name.trim().toLowerCase())
+            const assocOrders = orders.filter(o => orderMatchesAssociation(o, a));
+            const profileClients = allCustomers.filter(c =>
+                (c.client_type || 'VENTA_DIRECTA') === 'ASOCIACION' &&
+                ((c.association_id !== null && String(c.association_id) === String(a.id)) ||
+                 (!c.association_id && c.association_name && c.association_name.trim().toLowerCase() === a.name.trim().toLowerCase()))
             );
-            const clientIds = new Set(assocClients.map(c => String(c.id)));
-            const assocOrders = orders.filter(o => clientIds.has(String(o.customer_id)));
+            const uniqueClientIds = new Set([
+                ...profileClients.map(c => String(c.id)),
+                ...assocOrders.map(o => String(o.customer_id))
+            ]);
 
             let totalPurchases = 0;
             let totalPaid = 0;
             let pendingBalance = 0;
             let totalCommission = 0;
 
-            for (const c of assocClients) {
-                const cOrders = assocOrders.filter(o => String(o.customer_id) === String(c.id));
-                const cSales = cOrders.reduce((s, o) => s + (o.total_amount || 0), 0);
-                const cPaid = cOrders.reduce((s, o) => s + (o.total_paid || 0), 0);
-                const cPending = cOrders.reduce((s, o) => s + Math.max(0, (o.total_amount || 0) - (o.total_paid || 0)), 0);
-                const pct = (c.association_commission_pct !== null && c.association_commission_pct !== undefined && c.association_commission_pct !== '')
-                    ? parseFloat(c.association_commission_pct)
-                    : parseFloat(a.commission_pct || 0);
-                totalPurchases += cSales;
-                totalPaid += cPaid;
-                pendingBalance += cPending;
-                totalCommission += cSales * ((isNaN(pct) ? 0 : pct) / 100);
+            for (const o of assocOrders) {
+                const amt = parseFloat(o.total_amount) || 0;
+                const pd = parseFloat(o.total_paid) || 0;
+                const pct = parseFloat(o.effective_commission_pct) || 0;
+                totalPurchases += amt;
+                totalPaid += pd;
+                pendingBalance += Math.max(0, amt - pd);
+                totalCommission += amt * (pct / 100);
             }
 
             return {
                 ...a,
                 commission_pct: parseFloat(a.commission_pct) || 0,
-                clients_count: assocClients.length,
+                clients_count: uniqueClientIds.size,
                 total_orders: assocOrders.length,
                 total_purchases: Math.round(totalPurchases * 100) / 100,
                 total_paid: Math.round(totalPaid * 100) / 100,
@@ -125,72 +138,98 @@ router.get('/:id/statement', (req, res) => {
 
         const assocPct = parseFloat(association.commission_pct) || 0;
         const { dateClause, dateParams } = buildDateFilter(req.query);
+        const assocMap = buildAssociationMap(query('SELECT * FROM associations'));
+        const defaultPct = getDefaultAssociationCommissionPct(get);
 
-        // Obtener clientes que pertenecen a esta asociación (por ID o por nombre exacto heredado)
-        const allAssocClients = query(`
-            SELECT * FROM customers
-            WHERE COALESCE(client_type, 'VENTA_DIRECTA') = 'ASOCIACION'
-              AND (association_id = ? OR (association_id IS NULL AND LOWER(TRIM(COALESCE(association_name, ''))) = LOWER(TRIM(?))))
-            ORDER BY name ASC
-        `, [id, association.name]);
+        // Obtener todos los clientes para resolver pedidos heredados y pedidos explícitos de esta asociación
+        const allCustomers = query('SELECT * FROM customers ORDER BY name ASC');
+        const customerById = {};
+        for (const c of allCustomers) customerById[String(c.id)] = c;
 
-        let orders = [];
-        if (allAssocClients.length > 0) {
-            const clientIds = allAssocClients.map(c => c.id);
-            const placeholders = clientIds.map(() => '?').join(',');
-            orders = query(`
-                SELECT 
-                    o.id,
-                    o.order_number,
-                    o.customer_id,
-                    o.delivery_date,
-                    o.delivery_time,
-                    o.delivery_type,
-                    o.status,
-                    o.payment_status,
-                    o.total_amount,
-                    o.total_paid,
-                    ROUND(o.total_amount - o.total_paid, 2) as balance,
-                    o.notes,
-                    c.name as customer_name,
-                    c.phone as customer_phone
-                FROM orders o
-                JOIN customers c ON o.customer_id = c.id
-                WHERE o.customer_id IN (${placeholders}) ${dateClause}
-                ORDER BY o.delivery_date DESC, o.delivery_time DESC, o.id DESC
-            `, [...clientIds, ...dateParams]);
+        // Obtener todos los pedidos del período y filtrar los que correspondan a esta asociación
+        const periodOrdersRaw = query(`
+            SELECT 
+                o.id,
+                o.order_number,
+                o.customer_id,
+                o.delivery_date,
+                o.delivery_time,
+                o.delivery_type,
+                o.status,
+                o.payment_status,
+                o.total_amount,
+                o.total_paid,
+                ROUND(o.total_amount - o.total_paid, 2) as balance,
+                o.notes,
+                o.sale_type,
+                o.association_id,
+                o.association_name,
+                o.association_commission_pct,
+                c.name as customer_name,
+                c.phone as customer_phone
+            FROM orders o
+            JOIN customers c ON o.customer_id = c.id
+            WHERE 1=1 ${dateClause}
+            ORDER BY o.delivery_date DESC, o.delivery_time DESC, o.id DESC
+        `, dateParams);
 
-            if (orders.length > 0) {
-                const orderIds = orders.map(o => o.id);
-                const oPlaceholders = orderIds.map(() => '?').join(',');
-                const items = query(`
-                    SELECT oi.id, oi.order_id, oi.product_id, oi.quantity, oi.unit_price, oi.subtotal, p.name as product_name
-                    FROM order_items oi
-                    JOIN products p ON oi.product_id = p.id
-                    WHERE oi.order_id IN (${oPlaceholders})
-                `, orderIds);
-                const itemsByOrder = {};
-                for (const it of items) {
-                    if (!itemsByOrder[it.order_id]) itemsByOrder[it.order_id] = [];
-                    itemsByOrder[it.order_id].push(it);
-                }
-                for (const o of orders) {
-                    o.items = itemsByOrder[o.id] || [];
-                }
+        let orders = periodOrdersRaw
+            .map(o => {
+                const cust = customerById[String(o.customer_id)];
+                const meta = resolveOrderSaleMeta(o, cust, assocMap, defaultPct);
+                return {
+                    ...o,
+                    sale_type: meta.sale_type,
+                    association_id: meta.association_id,
+                    association_name: meta.association_name,
+                    effective_commission_pct: meta.effective_commission_pct,
+                    order_commission: o.status !== 'CANCELADO'
+                        ? Math.round((o.total_amount || 0) * ((meta.effective_commission_pct || 0) / 100) * 100) / 100
+                        : 0
+                };
+            })
+            .filter(o => orderMatchesAssociation(o, association));
+
+        if (orders.length > 0) {
+            const orderIds = orders.map(o => o.id);
+            const oPlaceholders = orderIds.map(() => '?').join(',');
+            const items = query(`
+                SELECT oi.id, oi.order_id, oi.product_id, oi.quantity, oi.unit_price, oi.subtotal, p.name as product_name
+                FROM order_items oi
+                JOIN products p ON oi.product_id = p.id
+                WHERE oi.order_id IN (${oPlaceholders})
+            `, orderIds);
+            const itemsByOrder = {};
+            for (const it of items) {
+                if (!itemsByOrder[it.order_id]) itemsByOrder[it.order_id] = [];
+                itemsByOrder[it.order_id].push(it);
+            }
+            for (const o of orders) {
+                o.items = itemsByOrder[o.id] || [];
             }
         }
 
-        // Enriquecer cada cliente con sus ventas y comisión correspondiente
+        // Incluir clientes vinculados por perfil O que hayan hecho pedidos a través de esta asociación en el período
+        const orderCustomerIds = new Set(orders.map(o => String(o.customer_id)));
+        const allAssocClients = allCustomers.filter(c => {
+            const profileMatch = (c.client_type || 'VENTA_DIRECTA') === 'ASOCIACION' && (
+                (c.association_id !== null && String(c.association_id) === String(id)) ||
+                (!c.association_id && c.association_name && c.association_name.trim().toLowerCase() === association.name.trim().toLowerCase())
+            );
+            return profileMatch || orderCustomerIds.has(String(c.id));
+        });
+
+        // Enriquecer cada cliente con sus ventas y comisión correspondiente (calculada por pedido)
         let clientSummaries = allAssocClients.map(c => {
-            const effPct = (c.association_commission_pct !== null && c.association_commission_pct !== undefined && c.association_commission_pct !== '')
-                ? parseFloat(c.association_commission_pct)
-                : assocPct;
             const cOrders = orders.filter(o => o.customer_id === c.id && o.status !== 'CANCELADO');
             const totalOrders = cOrders.length;
             const totalPurchases = Math.round(cOrders.reduce((s, o) => s + (o.total_amount || 0), 0) * 100) / 100;
             const totalPaid = Math.round(cOrders.reduce((s, o) => s + (o.total_paid || 0), 0) * 100) / 100;
             const pendingBalance = Math.round(cOrders.reduce((s, o) => s + Math.max(0, (o.total_amount || 0) - (o.total_paid || 0)), 0) * 100) / 100;
-            const commissionAmount = Math.round(totalPurchases * ((isNaN(effPct) ? 0 : effPct) / 100) * 100) / 100;
+            const commissionAmount = Math.round(cOrders.reduce((s, o) => s + (o.order_commission || 0), 0) * 100) / 100;
+            const effPct = totalPurchases > 0
+                ? Math.round(((commissionAmount / totalPurchases) * 100) * 10) / 10
+                : assocPct;
             const netBakeryAmount = Math.round((totalPurchases - commissionAmount) * 100) / 100;
             const unpaidDates = cOrders
                 .filter(o => ((o.total_amount || 0) - (o.total_paid || 0)) > 0.01)
@@ -209,7 +248,7 @@ router.get('/:id/statement', (req, res) => {
                 phone: c.phone || '',
                 email: c.email || '',
                 address: c.address || '',
-                effective_commission_pct: isNaN(effPct) ? assocPct : effPct,
+                effective_commission_pct: effPct,
                 total_orders: totalOrders,
                 total_purchases: totalPurchases,
                 total_paid: totalPaid,
@@ -227,16 +266,7 @@ router.get('/:id/statement', (req, res) => {
         }
 
         const includedClientIds = new Set(clientSummaries.map(c => String(c.id)));
-        const effPctByClient = {};
-        for (const c of clientSummaries) effPctByClient[String(c.id)] = c.effective_commission_pct;
-
-        const filteredOrders = orders
-            .filter(o => includedClientIds.has(String(o.customer_id)))
-            .map(o => {
-                const pct = effPctByClient[String(o.customer_id)] ?? assocPct;
-                const comm = o.status !== 'CANCELADO' ? Math.round((o.total_amount || 0) * (pct / 100) * 100) / 100 : 0;
-                return { ...o, effective_commission_pct: pct, order_commission: comm };
-            });
+        const filteredOrders = orders.filter(o => includedClientIds.has(String(o.customer_id)));
 
         clientSummaries.sort((a, b) => {
             if (b.total_purchases !== a.total_purchases) return b.total_purchases - a.total_purchases;

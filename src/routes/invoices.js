@@ -1,6 +1,12 @@
 const express = require('express');
 const router = express.Router();
 const { query, get, run, transaction } = require('../database/db');
+const {
+    getDefaultAssociationCommissionPct,
+    buildAssociationMap,
+    resolveOrderSaleMeta,
+    orderMatchesAssociation
+} = require('../utils/orderSaleHelper');
 
 function getNextInvoiceMeta() {
     const prefixRow = get("SELECT value FROM settings WHERE key = 'invoice_prefix'");
@@ -59,14 +65,17 @@ router.get('/pending-orders', (req, res) => {
     try {
         const { recipient_type, customer_id, association_id, start_date, end_date, include_invoiced } = req.query;
         const invoicedMap = getInvoicedOrderMap();
+        const assocMap = buildAssociationMap(query('SELECT * FROM associations'));
+        const defaultPct = getDefaultAssociationCommissionPct(get);
 
-        let targetCustomerIds = [];
+        let targetAssoc = null;
         let recipient = null;
 
         if (recipient_type === 'ASOCIACION') {
             if (!association_id) return res.json({ recipient: null, orders: [] });
             const assoc = get('SELECT * FROM associations WHERE id = ?', [association_id]);
             if (!assoc) return res.status(404).json({ error: 'Asociación no encontrada' });
+            targetAssoc = assoc;
             recipient = {
                 type: 'ASOCIACION',
                 id: assoc.id,
@@ -77,12 +86,6 @@ router.get('/pending-orders', (req, res) => {
                 address: '',
                 commission_pct: parseFloat(assoc.commission_pct) || 0
             };
-            const assocClients = query(`
-                SELECT id FROM customers
-                WHERE COALESCE(client_type, 'VENTA_DIRECTA') = 'ASOCIACION'
-                  AND (association_id = ? OR (association_id IS NULL AND LOWER(TRIM(COALESCE(association_name, ''))) = LOWER(TRIM(?))))
-            `, [association_id, assoc.name]);
-            targetCustomerIds = assocClients.map(c => c.id);
         } else {
             if (!customer_id) return res.json({ recipient: null, orders: [] });
             const cust = get('SELECT * FROM customers WHERE id = ?', [customer_id]);
@@ -99,26 +102,28 @@ router.get('/pending-orders', (req, res) => {
                 association_name: cust.association_name || '',
                 commission_pct: 0
             };
-            targetCustomerIds = [cust.id];
         }
 
-        if (targetCustomerIds.length === 0) {
-            return res.json({ recipient, orders: [] });
-        }
-
-        const placeholders = targetCustomerIds.map(() => '?').join(',');
         let sql = `
             SELECT
                 o.*,
                 ROUND(o.total_amount - o.total_paid, 2) as pending_balance,
                 c.name as customer_name,
-                c.phone as customer_phone
+                c.phone as customer_phone,
+                COALESCE(c.client_type, 'VENTA_DIRECTA') as customer_client_type,
+                c.association_id as customer_association_id,
+                COALESCE(c.association_name, '') as customer_association_name,
+                c.association_commission_pct as customer_association_commission_pct
             FROM orders o
             JOIN customers c ON o.customer_id = c.id
-            WHERE o.customer_id IN (${placeholders})
-              AND o.status != 'CANCELADO'
+            WHERE o.status != 'CANCELADO'
         `;
-        const params = [...targetCustomerIds];
+        const params = [];
+
+        if (recipient_type !== 'ASOCIACION') {
+            sql += ' AND o.customer_id = ?';
+            params.push(customer_id);
+        }
 
         if (start_date && end_date) {
             sql += ' AND o.delivery_date BETWEEN ? AND ?';
@@ -132,7 +137,25 @@ router.get('/pending-orders', (req, res) => {
         }
 
         sql += ' ORDER BY o.delivery_date DESC, o.id DESC';
-        let orders = query(sql, params);
+        let orders = query(sql, params).map(o => {
+            const meta = resolveOrderSaleMeta(o, {
+                client_type: o.customer_client_type,
+                association_id: o.customer_association_id,
+                association_name: o.customer_association_name,
+                association_commission_pct: o.customer_association_commission_pct
+            }, assocMap, defaultPct);
+            return {
+                ...o,
+                sale_type: meta.sale_type,
+                association_id: meta.association_id,
+                association_name: meta.association_name,
+                effective_commission_pct: meta.effective_commission_pct
+            };
+        });
+
+        if (targetAssoc) {
+            orders = orders.filter(o => orderMatchesAssociation(o, targetAssoc));
+        }
 
         if (orders.length > 0) {
             const orderIds = orders.map(o => o.id);

@@ -99,6 +99,21 @@ function applyIncrementalMigrations(db) {
                 db.exec("ALTER TABLE customers ADD COLUMN association_commission_pct REAL;");
             }
         }
+        if (tables.includes('orders')) {
+            const orderCols = db.query('PRAGMA table_info(orders)').map(c => c.name);
+            if (!orderCols.includes('sale_type')) {
+                db.exec("ALTER TABLE orders ADD COLUMN sale_type TEXT;");
+            }
+            if (!orderCols.includes('association_id')) {
+                db.exec("ALTER TABLE orders ADD COLUMN association_id INTEGER;");
+            }
+            if (!orderCols.includes('association_name')) {
+                db.exec("ALTER TABLE orders ADD COLUMN association_name TEXT DEFAULT '';");
+            }
+            if (!orderCols.includes('association_commission_pct')) {
+                db.exec("ALTER TABLE orders ADD COLUMN association_commission_pct REAL;");
+            }
+        }
         if (!tables.includes('invoices')) {
             db.exec(`
                 CREATE TABLE IF NOT EXISTS invoices (

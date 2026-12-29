@@ -810,11 +810,36 @@
         <div class="form-group">
           <label class="form-label">Cliente *</label>
           <div style="display:flex; gap:8px;">
-            <select id="order-customer-select" class="form-control" required></select>
+            <select id="order-customer-select" class="form-control" required onchange="onOrderCustomerSelectChange()"></select>
             <button type="button" class="btn btn-secondary btn-icon" title="Crear Cliente Rápido"
               onclick="openNewCustomerModal(true)">
               <i class="ti ti-user-plus"></i>
             </button>
+          </div>
+        </div>
+
+        <div style="background:var(--cream-100); border:1px solid var(--cream-300); border-radius:var(--radius-md); padding:10px 12px; margin-bottom:14px;">
+          <div style="font-size:12px; font-weight:700; color:var(--primary-900); margin-bottom:6px; display:flex; align-items:center; gap:5px;">
+            <i class="ti ti-building-bank"></i> Tipo de Venta de este Pedido *
+          </div>
+          <div style="display:grid; grid-template-columns: 1fr; gap:8px;">
+            <select id="order-sale-type" class="form-control" onchange="toggleOrderSaleTypeFields()">
+              <option value="VENTA_DIRECTA">🛍️ Venta Directa</option>
+              <option value="ASOCIACION">🏢 Por Asociación (con retribución %)</option>
+            </select>
+            <div id="order-association-group" style="display:none;">
+              <label class="form-label" style="font-size:11px; margin-bottom:4px;">Seleccionar Asociación *</label>
+              <div style="display:flex; gap:6px; align-items:center;">
+                <select id="order-association-select" class="form-control" style="flex:1;" onchange="updateOrderAssociationHint()">
+                  <option value="">-- Seleccionar Asociación --</option>
+                </select>
+                <button type="button" class="btn btn-secondary btn-sm" style="white-space:nowrap; min-height:40px;"
+                  title="Crear una nueva asociación" onclick="openNewAssociationModal('order')">
+                  <i class="ti ti-plus"></i> Nueva
+                </button>
+              </div>
+              <div id="order-association-pct-hint" style="font-size:11px; color:#1e40af; font-weight:600; margin-top:4px;"></div>
+            </div>
           </div>
         </div>
 
@@ -997,6 +1022,30 @@
         <div class="form-group" id="edit-order-address-group" style="display:none;">
           <label class="form-label">Dirección de Entrega</label>
           <input type="text" id="edit-order-delivery-address" class="form-control" placeholder="Dirección completa...">
+        </div>
+
+        <div style="background:var(--cream-100); border:1px solid var(--cream-300); border-radius:var(--radius-md); padding:10px 12px; margin-bottom:14px;">
+          <div style="font-size:12px; font-weight:700; color:var(--primary-900); margin-bottom:6px; display:flex; align-items:center; gap:5px;">
+            <i class="ti ti-building-bank"></i> Tipo de Venta del Pedido
+          </div>
+          <div style="display:grid; grid-template-columns: 1fr; gap:8px;">
+            <select id="edit-order-sale-type" class="form-control" onchange="toggleEditOrderSaleTypeFields()">
+              <option value="VENTA_DIRECTA">🛍️ Venta Directa</option>
+              <option value="ASOCIACION">🏢 Por Asociación</option>
+            </select>
+            <div id="edit-order-association-group" style="display:none;">
+              <label class="form-label" style="font-size:11px; margin-bottom:4px;">Asociación *</label>
+              <div style="display:flex; gap:6px; align-items:center;">
+                <select id="edit-order-association-select" class="form-control" style="flex:1;">
+                  <option value="">-- Seleccionar Asociación --</option>
+                </select>
+                <button type="button" class="btn btn-secondary btn-sm" style="white-space:nowrap; min-height:40px;"
+                  title="Crear nueva asociación" onclick="openNewAssociationModal('edit-order')">
+                  <i class="ti ti-plus"></i> Nueva
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
 
         <div class="form-group">
@@ -2213,9 +2262,9 @@
   </div>
 
   <!-- SCRIPTS -->
-  <script src="js/api.js?v=20"></script>
-  <script src="js/ui.js?v=20"></script>
-  <script src="js/app.js?v=20"></script>
+  <script src="js/api.js?v=21"></script>
+  <script src="js/ui.js?v=21"></script>
+  <script src="js/app.js?v=21"></script>
 </body>
 
 </html>

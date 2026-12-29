@@ -1,6 +1,12 @@
 const express = require('express');
 const router = express.Router();
 const { query, get, run, transaction } = require('../database/db');
+const {
+    getDefaultAssociationCommissionPct: helperDefaultPct,
+    buildAssociationMap,
+    resolveOrderSaleMeta,
+    orderMatchesAssociation
+} = require('../utils/orderSaleHelper');
 
 // Helper: obtener porcentaje por defecto de retribución a asociación desde settings
 function getDefaultAssociationCommissionPct() {
@@ -39,42 +45,58 @@ router.get('/', (req, res) => {
         const assocMap = {};
         for (const a of assocRows) assocMap[String(a.id)] = a;
 
-        const customers = query(`
+        // Listar clientes con totales calculados por pedido (soportando Venta Directa y Asociación por pedido)
+        const allCustomersRaw = query(`
             SELECT 
-                c.id,
-                c.name,
-                c.phone,
-                c.email,
-                c.address,
-                c.notes,
+                c.id, c.name, c.phone, c.email, c.address, c.notes,
                 COALESCE(c.client_type, 'VENTA_DIRECTA') as client_type,
                 c.association_id,
                 COALESCE(c.association_name, '') as association_name,
                 c.association_commission_pct,
-                c.created_at,
-                COUNT(o.id) as total_orders,
-                COALESCE(SUM(CASE WHEN o.status != 'CANCELADO' THEN o.total_amount ELSE 0 END), 0) as total_purchases,
-                COALESCE(SUM(CASE WHEN o.status != 'CANCELADO' THEN o.total_paid ELSE 0 END), 0) as total_paid,
-                COALESCE(SUM(CASE WHEN o.status != 'CANCELADO' THEN (o.total_amount - o.total_paid) ELSE 0 END), 0) as pending_balance
+                c.created_at
             FROM customers c
-            LEFT JOIN orders o ON c.id = o.customer_id
-            GROUP BY c.id
-            ORDER BY pending_balance DESC, c.name ASC
-        `).map(c => {
+        `);
+        const allOrdersRaw = query(`
+            SELECT id, customer_id, status, total_amount, total_paid, sale_type, association_id, association_name, association_commission_pct
+            FROM orders
+        `);
+        const ordersByCustomer = {};
+        for (const o of allOrdersRaw) {
+            if (!ordersByCustomer[o.customer_id]) ordersByCustomer[o.customer_id] = [];
+            ordersByCustomer[o.customer_id].push(o);
+        }
+
+        const customers = allCustomersRaw.map(c => {
             const linkedAssoc = c.association_id ? assocMap[String(c.association_id)] : null;
             const resolvedAssocName = linkedAssoc ? linkedAssoc.name : (c.association_name || '');
             const effectivePct = resolveClientCommissionPct(c, defaultAssocPct, assocMap);
-            const commissionAmt = Math.round((c.total_purchases || 0) * (effectivePct / 100) * 100) / 100;
+            const cOrders = ordersByCustomer[c.id] || [];
+            const activeOrders = cOrders.filter(o => o.status !== 'CANCELADO');
+            const totalPurchases = Math.round(activeOrders.reduce((s, o) => s + (o.total_amount || 0), 0) * 100) / 100;
+            const totalPaid = Math.round(activeOrders.reduce((s, o) => s + (o.total_paid || 0), 0) * 100) / 100;
+            const pendingBalance = Math.round(activeOrders.reduce((s, o) => s + Math.max(0, (o.total_amount || 0) - (o.total_paid || 0)), 0) * 100) / 100;
+            let commissionAmt = 0;
+            for (const o of activeOrders) {
+                const meta = resolveOrderSaleMeta(o, c, assocMap, defaultAssocPct);
+                if (meta.sale_type === 'ASOCIACION' && meta.effective_commission_pct > 0) {
+                    commissionAmt += (o.total_amount || 0) * (meta.effective_commission_pct / 100);
+                }
+            }
+            commissionAmt = Math.round(commissionAmt * 100) / 100;
             return {
                 ...c,
                 association_name: resolvedAssocName,
                 association_phone: linkedAssoc ? linkedAssoc.phone : '',
                 association_email: linkedAssoc ? linkedAssoc.email : '',
                 effective_commission_pct: effectivePct,
+                total_orders: cOrders.length,
+                total_purchases: totalPurchases,
+                total_paid: totalPaid,
+                pending_balance: pendingBalance,
                 association_commission_amount: commissionAmt,
-                net_bakery_amount: Math.round(((c.total_purchases || 0) - commissionAmt) * 100) / 100
+                net_bakery_amount: Math.round((totalPurchases - commissionAmt) * 100) / 100
             };
-        });
+        }).sort((a, b) => (b.pending_balance - a.pending_balance) || a.name.localeCompare(b.name));
         res.json(customers);
     } catch (err) {
         console.error('Error listando clientes:', err);
@@ -133,29 +155,17 @@ router.get('/report/status', (req, res) => {
             dateParams.push(firstDay, endOfMonth);
         }
 
-        // Obtener clientes base
+        // Obtener clientes base (cuando filtramos por tipo o asociación, evaluamos los pedidos también)
         let customersSql = 'SELECT * FROM customers WHERE 1=1';
         const custParams = [];
         if (customer_id) {
             customersSql += ' AND id = ?';
             custParams.push(customer_id);
         }
-        if (association_id && association_id !== 'all') {
-            const targetAssoc = assocMap[String(association_id)];
-            customersSql += " AND COALESCE(client_type, 'VENTA_DIRECTA') = 'ASOCIACION'";
-            if (targetAssoc) {
-                customersSql += ' AND (association_id = ? OR (association_id IS NULL AND LOWER(TRIM(COALESCE(association_name, \'\'))) = LOWER(TRIM(?))))';
-                custParams.push(association_id, targetAssoc.name);
-            } else {
-                customersSql += ' AND association_id = ?';
-                custParams.push(association_id);
-            }
-        } else if (client_type && client_type !== 'all') {
-            customersSql += " AND COALESCE(client_type, 'VENTA_DIRECTA') = ?";
-            custParams.push(client_type);
-        }
         customersSql += ' ORDER BY name ASC';
-        const customersList = query(customersSql, custParams);
+        const allCustomersList = query(customersSql, custParams);
+        const customerById = {};
+        for (const c of allCustomersList) customerById[String(c.id)] = c;
 
         // Obtener pedidos dentro del período
         let ordersSql = `
@@ -172,6 +182,10 @@ router.get('/report/status', (req, res) => {
                 o.total_paid,
                 ROUND(o.total_amount - o.total_paid, 2) as balance,
                 o.notes,
+                o.sale_type,
+                o.association_id,
+                o.association_name,
+                o.association_commission_pct,
                 o.created_at,
                 c.name as customer_name,
                 c.phone as customer_phone
@@ -185,7 +199,51 @@ router.get('/report/status', (req, res) => {
             orderParams.push(customer_id);
         }
         ordersSql += ' ORDER BY o.delivery_date DESC, o.delivery_time DESC, o.id DESC';
-        const orders = query(ordersSql, orderParams);
+        let orders = query(ordersSql, orderParams).map(o => {
+            const cust = customerById[String(o.customer_id)];
+            const meta = resolveOrderSaleMeta(o, cust, assocMap, defaultAssocPct);
+            const comm = o.status !== 'CANCELADO' && meta.sale_type === 'ASOCIACION' && meta.effective_commission_pct > 0
+                ? Math.round((o.total_amount || 0) * (meta.effective_commission_pct / 100) * 100) / 100
+                : 0;
+            return {
+                ...o,
+                sale_type: meta.sale_type,
+                association_id: meta.association_id,
+                association_name: meta.association_name,
+                effective_commission_pct: meta.effective_commission_pct,
+                order_commission: comm
+            };
+        });
+
+        // Filtrar pedidos según clasificación / asociación cuando aplique
+        const targetAssoc = (association_id && association_id !== 'all') ? assocMap[String(association_id)] : null;
+        if (targetAssoc) {
+            orders = orders.filter(o => orderMatchesAssociation(o, targetAssoc));
+        } else if (association_id && association_id !== 'all') {
+            orders = orders.filter(o => o.sale_type === 'ASOCIACION' && String(o.association_id) === String(association_id));
+        } else if (client_type && client_type !== 'all') {
+            orders = orders.filter(o => o.sale_type === client_type);
+        }
+
+        // Determinar clientes visibles: si hay filtro de asociación o tipo, incluir clientes con perfil coincidente o con pedidos coincidentes
+        const custIdsWithMatchingOrders = new Set(orders.filter(o => o.status !== 'CANCELADO').map(o => String(o.customer_id)));
+        const customersList = allCustomersList.filter(c => {
+            if (customer_id) return true;
+            if (targetAssoc) {
+                const profileMatch = (c.client_type === 'ASOCIACION') && (
+                    (c.association_id !== null && String(c.association_id) === String(targetAssoc.id)) ||
+                    (!c.association_id && c.association_name && c.association_name.trim().toLowerCase() === targetAssoc.name.trim().toLowerCase())
+                );
+                return profileMatch || custIdsWithMatchingOrders.has(String(c.id));
+            }
+            if (association_id && association_id !== 'all') {
+                return (c.client_type === 'ASOCIACION' && String(c.association_id) === String(association_id)) || custIdsWithMatchingOrders.has(String(c.id));
+            }
+            if (client_type && client_type !== 'all') {
+                return ((c.client_type || 'VENTA_DIRECTA') === client_type) || custIdsWithMatchingOrders.has(String(c.id));
+            }
+            return true;
+        });
 
         // Adjuntar items y pagos a los pedidos
         let allPayments = [];
@@ -237,7 +295,9 @@ router.get('/report/status', (req, res) => {
             const totalPurchases = Math.round(cOrders.reduce((s, o) => s + (o.total_amount || 0), 0) * 100) / 100;
             const totalPaid = Math.round(cOrders.reduce((s, o) => s + (o.total_paid || 0), 0) * 100) / 100;
             const pendingBalance = Math.round(cOrders.reduce((s, o) => s + Math.max(0, (o.total_amount || 0) - (o.total_paid || 0)), 0) * 100) / 100;
-            const associationCommissionAmount = Math.round(totalPurchases * (effectivePct / 100) * 100) / 100;
+            const assocOrders = cOrders.filter(o => o.sale_type === 'ASOCIACION');
+            const associationSales = Math.round(assocOrders.reduce((s, o) => s + (o.total_amount || 0), 0) * 100) / 100;
+            const associationCommissionAmount = Math.round(cOrders.reduce((s, o) => s + (o.order_commission || 0), 0) * 100) / 100;
             const netBakeryAmount = Math.round((totalPurchases - associationCommissionAmount) * 100) / 100;
 
             const orderDates = [...new Set(cOrders.map(o => o.delivery_date).filter(Boolean))];
@@ -263,6 +323,7 @@ router.get('/report/status', (req, res) => {
                 association_name: resolvedAssocName,
                 association_commission_pct: c.association_commission_pct,
                 effective_commission_pct: effectivePct,
+                association_sales: associationSales,
                 association_commission_amount: associationCommissionAmount,
                 net_bakery_amount: netBakeryAmount,
                 total_orders: totalOrders,
@@ -288,7 +349,7 @@ router.get('/report/status', (req, res) => {
             return a.name.localeCompare(b.name);
         });
 
-        const assocClients = customerSummaries.filter(c => c.client_type === 'ASOCIACION');
+        const assocClients = customerSummaries.filter(c => c.client_type === 'ASOCIACION' || (c.association_sales || 0) > 0);
         const summary = {
             total_customers: customerSummaries.length,
             customers_with_orders: customerSummaries.filter(c => c.total_orders > 0).length,
@@ -298,8 +359,8 @@ router.get('/report/status', (req, res) => {
             total_purchases: Math.round(customerSummaries.reduce((s, c) => s + c.total_purchases, 0) * 100) / 100,
             total_paid: Math.round(customerSummaries.reduce((s, c) => s + c.total_paid, 0) * 100) / 100,
             pending_balance: Math.round(customerSummaries.reduce((s, c) => s + c.pending_balance, 0) * 100) / 100,
-            total_association_sales: Math.round(assocClients.reduce((s, c) => s + c.total_purchases, 0) * 100) / 100,
-            total_association_commission: Math.round(assocClients.reduce((s, c) => s + c.association_commission_amount, 0) * 100) / 100,
+            total_association_sales: Math.round(customerSummaries.reduce((s, c) => s + (c.association_sales || 0), 0) * 100) / 100,
+            total_association_commission: Math.round(customerSummaries.reduce((s, c) => s + c.association_commission_amount, 0) * 100) / 100,
             default_association_commission_pct: defaultAssocPct
         };
 
@@ -314,14 +375,8 @@ router.get('/report/status', (req, res) => {
 
         if (customer_id) {
             const selCust = customerSummaries[0] || null;
-            const effPct = selCust ? selCust.effective_commission_pct : 0;
             response.selected_customer = selCust;
-            response.orders = orders.map(o => ({
-                ...o,
-                order_commission: o.status !== 'CANCELADO' && effPct > 0
-                    ? Math.round((o.total_amount || 0) * (effPct / 100) * 100) / 100
-                    : 0
-            }));
+            response.orders = orders;
             response.payments = allPayments;
         }
 
