@@ -1803,8 +1803,27 @@ const API = {
       };
     });
 
+    let excludedAssociationOrdersCount = 0;
+    const excludedAssocSummaryMap = {};
+
     if (targetAssoc) {
       orders = orders.filter(o => this._orderMatchesAssociation(o, targetAssoc));
+    } else {
+      // Para facturación directa al CLIENTE: deshabilitar/excluir todos los pedidos marcados como ASOCIACION
+      const assocOrdersForClient = orders.filter(o => o.sale_type === 'ASOCIACION');
+      excludedAssociationOrdersCount = assocOrdersForClient.length;
+      assocOrdersForClient.forEach(ao => {
+        const key = String(ao.association_id || ao.association_name || 'ASOCIACION');
+        if (!excludedAssocSummaryMap[key]) {
+          excludedAssocSummaryMap[key] = {
+            id: ao.association_id || null,
+            name: ao.association_name || 'Asociación',
+            count: 0
+          };
+        }
+        excludedAssocSummaryMap[key].count++;
+      });
+      orders = orders.filter(o => o.sale_type !== 'ASOCIACION');
     }
 
     orders.sort((a, b) => (b.delivery_date || '').localeCompare(a.delivery_date || '') || b.id - a.id);
@@ -1812,7 +1831,12 @@ const API = {
       orders = orders.filter(o => !o.already_invoiced);
     }
 
-    return { recipient, orders };
+    return {
+      recipient,
+      orders,
+      excluded_association_orders_count: excludedAssociationOrdersCount,
+      excluded_associations: Object.values(excludedAssocSummaryMap)
+    };
   },
   async getInvoices(params = {}) {
     const { recipient_type, payment_status, customer_id, association_id, period, start_date, end_date, search } = params || {};
@@ -1885,6 +1909,31 @@ const API = {
     ]);
 
     const rType = data.recipient_type === 'ASOCIACION' ? 'ASOCIACION' : 'CLIENTE';
+
+    // Candado de negocio: no permitir facturación directa al cliente para pedidos que son por Asociación
+    const safeOrderIds = Array.isArray(data.order_ids) ? data.order_ids : [];
+    if (rType === 'CLIENTE' && safeOrderIds.length > 0) {
+      const [allOrders, allCustomers, allAssociations, defaultPct] = await Promise.all([
+        DB.getList('orders'),
+        DB.getList('customers'),
+        DB.getList('associations'),
+        this._getDefaultAssocPct()
+      ]);
+      const assocMap = {};
+      allAssociations.forEach(a => { assocMap[String(a.id)] = a; });
+      const custMap = {};
+      allCustomers.forEach(c => { custMap[String(c.id)] = c; });
+      const idSet = new Set(safeOrderIds.map(x => String(x)));
+      const forbidden = allOrders.filter(o => {
+        if (!idSet.has(String(o.id))) return false;
+        const meta = this._resolveOrderSaleMeta(o, custMap[String(o.customer_id)], assocMap, defaultPct);
+        return meta.sale_type === 'ASOCIACION';
+      });
+      if (forbidden.length > 0) {
+        const nums = forbidden.map(o => `#${o.order_number}`).join(', ');
+        throw new Error(`No se permite facturar directamente al cliente pedidos de asociación (${nums}). Debe emitir la factura general a la asociación correspondiente.`);
+      }
+    }
     const subtotal = Math.round(data.items.reduce((s, it) => s + (parseFloat(it.subtotal) || 0), 0) * 100) / 100;
     const discount = Math.max(0, Math.round((parseFloat(data.discount_amount) || 0) * 100) / 100);
     const commPct = rType === 'ASOCIACION' ? Math.max(0, parseFloat(data.commission_pct) || 0) : 0;

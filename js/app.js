@@ -1226,10 +1226,19 @@ function renderOrderCardHtml(order, isDashboard = false) {
         <button class="btn btn-secondary btn-sm btn-icon" title="Ver Recibo" onclick="openTicketModal('${order.id}')">
           <i class="ti ti-receipt"></i>
         </button>
-        ${order.status !== 'CANCELADO' ? `
-          <button class="btn btn-secondary btn-sm" title="Generar Factura de este pedido" onclick="openInvoiceFromOrder('${order.id}')">
-            <i class="ti ti-file-invoice"></i> Facturar
-          </button>` : ''}
+        ${order.status !== 'CANCELADO' ? (
+          isAssocOrder
+            ? (order.association_id
+                ? `<button class="btn btn-secondary btn-sm" style="background:#eff6ff; color:#1d4ed8; border-color:#bfdbfe;" title="Facturación directa al cliente deshabilitada. Haz clic para emitir la factura general a ${escapeQuotes(order.association_name || 'la Asociación')} con el detalle de cada cliente." onclick="openInvoiceFromOrder('${order.id}')">
+                     <i class="ti ti-building-bank"></i> Facturar a ${order.association_name || 'Asociación'}
+                   </button>`
+                : `<button class="btn btn-secondary btn-sm" disabled style="opacity:0.65; cursor:not-allowed;" title="Pedido de asociación: asigna una asociación al editar el pedido para emitir la factura general a la asociación.">
+                     <i class="ti ti-ban"></i> Solo Factura x Asociación
+                   </button>`)
+            : `<button class="btn btn-secondary btn-sm" title="Generar Factura Directa al Cliente" onclick="openInvoiceFromOrder('${order.id}')">
+                 <i class="ti ti-file-invoice"></i> Facturar
+               </button>`
+        ) : ''}
         <button class="btn btn-secondary btn-sm btn-icon" title="Editar Pedido" onclick="openEditOrderModal('${order.id}')">
           <i class="ti ti-edit"></i>
         </button>
@@ -6585,11 +6594,15 @@ async function openInvoiceFromOrder(orderId) {
     let order = (AppState.orders || []).find(o => String(o.id) === String(orderId));
     if (!order) order = await API.getOrder(orderId);
     if (!order) return;
-    if (order.sale_type === 'ASOCIACION' && order.association_id) {
+    if (order.sale_type === 'ASOCIACION') {
+      if (!order.association_id) {
+        UI.showToast('Este pedido es por asociación y no permite facturación directa al cliente. Asigna la asociación al editar el pedido para emitir la factura general.', 'warning', 6000);
+        return;
+      }
+      UI.showToast(`Abriendo factura general para ${order.association_name || 'la asociación'} con el detalle de sus clientes.`, 'info', 4500);
       await openNewInvoiceModal('ASOCIACION', {
         associationId: order.association_id,
-        precheckOrderId: order.id,
-        includeInvoiced: true
+        includeInvoiced: false
       });
     } else {
       await openNewInvoiceModal('CLIENTE', {
@@ -6601,6 +6614,15 @@ async function openInvoiceFromOrder(orderId) {
   } catch (err) {
     UI.showToast('Error preparando factura del pedido: ' + err.message, 'error');
   }
+}
+
+async function switchToAssociationInvoiceQuick(assocId) {
+  switchInvoiceRecipientMode('ASOCIACION', true);
+  const assocSel = document.getElementById('inv-association-select');
+  if (assocSel && assocId) {
+    assocSel.value = String(assocId);
+  }
+  await loadPendingOrdersForInvoiceModal(null);
 }
 
 function switchInvoiceRecipientMode(mode, skipReload = false) {
@@ -6680,10 +6702,39 @@ async function loadPendingOrdersForInvoiceModal(precheckOrderId = null) {
       }
     }
 
+    const excludedCount = res.excluded_association_orders_count || 0;
+    const excludedAssocs = res.excluded_associations || [];
+    let noticeHtml = '';
+
+    if (mode === 'CLIENTE' && excludedCount > 0) {
+      const assocBtns = excludedAssocs
+        .filter(a => a.id)
+        .map(a => `<button type="button" class="btn btn-primary btn-sm" style="min-height:28px; font-size:11px; padding:3px 9px;" onclick="switchToAssociationInvoiceQuick(${a.id})"><i class="ti ti-building-bank"></i> Facturar a ${a.name} (${a.count})</button>`)
+        .join(' ');
+      noticeHtml = `
+        <div style="background:#eff6ff; border:1px solid #93c5fd; border-radius:var(--radius-sm); padding:9px 11px; margin-bottom:6px; font-size:11.5px; color:#1e3a8a;">
+          <div style="font-weight:700; display:flex; align-items:center; gap:5px; margin-bottom:3px;">
+            <i class="ti ti-info-circle"></i> Facturación directa deshabilitada para ${excludedCount} pedido(s) de asociación
+          </div>
+          <div style="color:#1e40af; margin-bottom:${assocBtns ? '6px' : '0'};">
+            Los pedidos por asociación solo se facturan en la <strong>factura general de la asociación correspondiente</strong> con el detalle de cada cliente.
+          </div>
+          ${assocBtns ? `<div style="display:flex; gap:6px; flex-wrap:wrap;">${assocBtns}</div>` : ''}
+        </div>
+      `;
+    } else if (mode === 'ASOCIACION' && pendingInvoiceOrders.length > 0) {
+      const uniqueClients = new Set(pendingInvoiceOrders.map(o => o.customer_name).filter(Boolean)).size;
+      noticeHtml = `
+        <div style="background:#f0fdfa; border:1px solid #99f6e4; border-radius:var(--radius-sm); padding:7px 10px; margin-bottom:6px; font-size:11.5px; color:#115e59;">
+          <i class="ti ti-building-bank"></i> <strong>Factura General a Asociación:</strong> ${pendingInvoiceOrders.length} pedido(s) de <strong>${uniqueClients} cliente(s)</strong>. El PDF incluirá el detalle por cada cliente.
+        </div>
+      `;
+    }
+
     if (pendingInvoiceOrders.length === 0) {
-      checklistEl.innerHTML = '<div style="text-align:center; padding:16px; font-size:12px; color:var(--cream-500);">No hay pedidos pendientes de facturar con estos filtros. (Marca "Incluir ya facturados" si deseas volver a facturar alguno).</div>';
+      checklistEl.innerHTML = noticeHtml + `<div style="text-align:center; padding:14px; font-size:12px; color:var(--cream-500);">${mode === 'CLIENTE' && excludedCount > 0 ? 'Este cliente no tiene pedidos de Venta Directa pendientes de facturar.' : 'No hay pedidos pendientes de facturar con estos filtros. (Marca "Incluir ya facturados" si deseas volver a facturar alguno).'}</div>`;
     } else {
-      checklistEl.innerHTML = pendingInvoiceOrders.map(o => {
+      checklistEl.innerHTML = noticeHtml + pendingInvoiceOrders.map(o => {
         const checked = precheckOrderId
           ? String(o.id) === String(precheckOrderId)
           : !o.already_invoiced;
@@ -6793,8 +6844,16 @@ async function submitNewInvoice(e) {
   }
 
   // Construir líneas detalladas desde los pedidos seleccionados
+  const orderedForInvoice = isAssoc
+    ? [...selectedOrders].sort((a, b) =>
+        (a.customer_name || '').localeCompare(b.customer_name || '') ||
+        (a.delivery_date || '').localeCompare(b.delivery_date || '') ||
+        (a.id - b.id)
+      )
+    : selectedOrders;
+
   const items = [];
-  selectedOrders.forEach(o => {
+  orderedForInvoice.forEach(o => {
     const orderItems = o.items || [];
     if (orderItems.length > 0) {
       orderItems.forEach(it => {
@@ -6961,6 +7020,40 @@ function renderInvoiceDocument(inv) {
   const items = inv.items || [];
   const orderNums = [...new Set(items.map(it => it.order_number).filter(Boolean))];
 
+  // Resumen agrupado por cliente cuando es factura general de Asociación
+  let assocClientsSummaryHtml = '';
+  if (isAssoc && items.length > 0) {
+    const byClient = {};
+    items.forEach(it => {
+      const cname = it.customer_name || 'Cliente';
+      if (!byClient[cname]) byClient[cname] = { name: cname, orders: new Set(), qty: 0, total: 0 };
+      if (it.order_number) byClient[cname].orders.add(it.order_number);
+      byClient[cname].qty += (parseFloat(it.quantity) || 0);
+      byClient[cname].total += (parseFloat(it.subtotal) || 0);
+    });
+    const clientSummaryRows = Object.values(byClient).sort((a, b) => a.name.localeCompare(b.name));
+    if (clientSummaryRows.length > 0) {
+      assocClientsSummaryHtml = `
+        <div style="background:#eff6ff; border:1px solid #bfdbfe; border-radius:6px; padding:8px 10px; margin-bottom:12px;">
+          <div style="font-size:10px; font-weight:800; color:#1e40af; text-transform:uppercase; margin-bottom:5px;">
+            Resumen de Pedidos por Cliente (${clientSummaryRows.length} cliente(s))
+          </div>
+          <div style="display:grid; grid-template-columns: repeat(auto-fill, minmax(195px, 1fr)); gap:6px; font-size:11px;">
+            ${clientSummaryRows.map(cr => `
+              <div style="background:#fff; border:1px solid #dbeafe; border-radius:4px; padding:5px 8px; display:flex; justify-content:space-between; align-items:center; gap:6px;">
+                <div>
+                  <div style="font-weight:700; color:#0f172a;">${cr.name}</div>
+                  <div style="font-size:9.5px; color:#64748b;">${cr.orders.size || 1} ped. • ${cr.qty} und.</div>
+                </div>
+                <strong style="color:#1e3a8a;">${UI.formatCurrency(Math.round(cr.total * 100) / 100)}</strong>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `;
+    }
+  }
+
   const statusColor = inv.payment_status === 'PAGADA' ? '#059669'
     : (inv.payment_status === 'ANULADA' ? '#64748b' : '#dc2626');
 
@@ -7004,6 +7097,9 @@ function renderInvoiceDocument(inv) {
           ${orderNums.length > 0 ? `<div style="font-size:10px; color:#0f766e; margin-top:4px;"><strong>Pedidos:</strong> ${orderNums.slice(0, 5).join(', ')}${orderNums.length > 5 ? ` (+${orderNums.length - 5})` : ''}</div>` : ''}
         </div>
       </div>
+
+      <!-- Resumen por Cliente (solo Factura de Asociación) -->
+      ${assocClientsSummaryHtml}
 
       <!-- Tabla de Detalle de Productos / Pedidos -->
       <table style="width:100%; border-collapse:collapse; font-size:11px; margin-bottom:14px;">
