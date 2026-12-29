@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { query, get, run, transaction } = require('../database/db');
+const { getLocalToday, getLocalDayOffset } = require('../utils/dateHelper');
 const {
     getDefaultAssociationCommissionPct,
     buildAssociationMap,
@@ -198,7 +199,7 @@ router.get('/pending-orders', (req, res) => {
 router.get('/', (req, res) => {
     try {
         const { recipient_type, payment_status, customer_id, association_id, period, start_date, end_date, search } = req.query;
-        const today = new Date().toISOString().split('T')[0];
+        const today = getLocalToday();
 
         let sql = 'SELECT * FROM invoices WHERE 1=1';
         const params = [];
@@ -233,7 +234,7 @@ router.get('/', (req, res) => {
             sql += ' AND issue_date = ?';
             params.push(today);
         } else if (period === 'week') {
-            const weekAgo = new Date(Date.now() - 86400000 * 7).toISOString().split('T')[0];
+            const weekAgo = getLocalDayOffset(-7);
             sql += ' AND issue_date >= ?';
             params.push(weekAgo);
         } else if (period === 'month') {
@@ -346,7 +347,7 @@ router.post('/', (req, res) => {
         let createdId;
         transaction(() => {
             const meta = getNextInvoiceMeta();
-            const issueDt = issue_date || new Date().toISOString().split('T')[0];
+            const issueDt = issue_date || getLocalToday();
 
             const result = run(`
                 INSERT INTO invoices (

@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { query, get, run, transaction } = require('../database/db');
+const { getLocalToday, getLocalDayOffset } = require('../utils/dateHelper');
 const {
     getDefaultAssociationCommissionPct,
     buildAssociationMap,
@@ -11,7 +12,7 @@ const {
 // Helper para calcular filtro de fechas reutilizable
 function buildDateFilter(paramsObj) {
     const { period, start_date, end_date, date } = paramsObj || {};
-    const today = new Date().toISOString().split('T')[0];
+    const today = getLocalToday();
     let dateClause = '';
     const dateParams = [];
 
@@ -31,7 +32,7 @@ function buildDateFilter(paramsObj) {
         dateClause = ' AND o.delivery_date = ?';
         dateParams.push(today);
     } else if (period === 'week') {
-        const weekAgo = new Date(Date.now() - 86400000 * 7).toISOString().split('T')[0];
+        const weekAgo = getLocalDayOffset(-7);
         dateClause = ' AND o.delivery_date >= ?';
         dateParams.push(weekAgo);
     } else if (period === 'month') {

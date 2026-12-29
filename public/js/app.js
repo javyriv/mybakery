@@ -1883,7 +1883,7 @@ function getActiveCustomerStatusPeriodLabel() {
     return `${UI.formatDate(opts.start_date)} al ${UI.formatDate(opts.end_date)}`;
   }
   if (opts.date) return UI.formatDate(opts.date);
-  if (opts.period === 'today') return `Hoy (${UI.formatDate(new Date().toISOString().split('T')[0])})`;
+  if (opts.period === 'today') return `Hoy (${UI.formatDate(UI.getLocalToday())})`;
   if (opts.period === 'week') return 'Últimos 7 días';
   if (opts.period === 'month') {
     const now = new Date();
@@ -2641,7 +2641,7 @@ function renderStatementDocument(ctx) {
   const bPhone = s.phone || '+506 8888-1234';
   const bAddress = s.address || '';
   const bFooter = s.receipt_footer || '¡Gracias por endulzar tu día con nosotros!';
-  const issuedDate = UI.formatDate(new Date().toISOString().split('T')[0]);
+  const issuedDate = UI.formatDate(UI.getLocalToday());
 
   if (ctx.mode === 'customer') {
     const c = ctx.customer;
@@ -3149,7 +3149,7 @@ async function generateStatementPDF() {
     ? (ctx.customer.name || 'Cliente')
     : (ctx.mode === 'association' ? `Asociacion-${ctx.association.name || 'Asociacion'}` : 'Resumen-Cuentas');
   const safeName = rawName.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9_-]+/g, '-');
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = UI.getLocalToday();
   const fileName = `Estado-Cuenta-${safeName}-${todayStr}.pdf`;
   const blob = pdf.output('blob');
   const dataUri = pdf.output('datauristring');
@@ -4487,7 +4487,7 @@ function openNewOrderModal(preselectedCustomerId = null) {
   onOrderCustomerSelectChange();
 
   // Fecha de entrega por defecto: Hoy
-  document.getElementById('order-delivery-date').value = new Date().toISOString().split('T')[0];
+  document.getElementById('order-delivery-date').value = UI.getLocalToday();
   document.getElementById('order-delivery-time').value = '15:00';
   document.getElementById('order-delivery-type').value = 'RETIRO';
   toggleOrderAddressField();
@@ -6547,7 +6547,7 @@ async function openNewInvoiceModal(mode = 'CLIENTE', preselectOpts = {}) {
       sortedA.map(a => `<option value="${a.id}">${a.name} (${a.commission_pct}%)</option>`).join('');
   }
 
-  const today = new Date().toISOString().split('T')[0];
+  const today = UI.getLocalToday();
   document.getElementById('inv-issue-date').value = today;
   document.getElementById('inv-due-date').value = '';
   document.getElementById('inv-discount-input').value = 0;
@@ -6636,7 +6636,7 @@ function onInvoiceSaleConditionChange() {
   if (cond === 'CREDITO' && dueEl && !dueEl.value) {
     const d = new Date();
     d.setDate(d.getDate() + 15);
-    dueEl.value = d.toISOString().split('T')[0];
+    dueEl.value = UI.toLocalDateStr(d);
   } else if (cond !== 'CREDITO' && dueEl) {
     dueEl.value = '';
   }
@@ -7391,7 +7391,7 @@ async function openFinancialReportModal() {
   }
 
   const b = getBakeryBrandInfo();
-  const issuedDate = UI.formatDate(new Date().toISOString().split('T')[0]);
+  const issuedDate = UI.formatDate(UI.getLocalToday());
   const periodLabel = getMetricsPeriodLabel(activeMetricsOptions);
   const sum = data.summary || {};
   const topProds = data.top_products || [];
@@ -7563,7 +7563,7 @@ async function openFinancialReportModal() {
     </div>
   `;
 
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = UI.getLocalToday();
   activeGenericReportMeta = {
     title: `Reporte Financiero — ${periodLabel}`,
     fileName: `Reporte-Financiero-${todayStr}.pdf`
@@ -7575,7 +7575,7 @@ async function openFinancialReportModal() {
 async function openInventoryHistoryReportModal() {
   await UI.ensureLogoDataUrl();
   const b = getBakeryBrandInfo();
-  const issuedDate = UI.formatDate(new Date().toISOString().split('T')[0]);
+  const issuedDate = UI.formatDate(UI.getLocalToday());
   const isRecipesActive = document.getElementById('inv-hist-tab-recipes')?.classList.contains('active');
 
   let bodyHtml = '';
@@ -7680,7 +7680,7 @@ async function openInventoryHistoryReportModal() {
     </div>
   `;
 
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = UI.getLocalToday();
   activeGenericReportMeta = {
     title: `${docTitle} (${periodLabel})`,
     fileName: `${filePrefix}-${todayStr}.pdf`
@@ -7695,7 +7695,7 @@ async function openRecipeQuotationReport() {
   await UI.ensureLogoDataUrl();
 
   const b = getBakeryBrandInfo();
-  const issuedDate = UI.formatDate(new Date().toISOString().split('T')[0]);
+  const issuedDate = UI.formatDate(UI.getLocalToday());
   const qty = Math.max(1, parseFloat(document.getElementById('quote-qty-input')?.value) || 1);
   const yieldQty = product.yield_quantity || 1;
   const rawWeight = product.raw_weight || 0;
@@ -8108,7 +8108,7 @@ async function testMailWebhook() {
     pdf.setFontSize(12);
     pdf.setTextColor(51, 65, 85);
     pdf.text('¡Felicidades! Tu sistema ya adjunta archivos PDF automáticamente por correo.', 15, 40);
-    pdf.text(`Fecha de prueba: ${UI.formatDate(new Date().toISOString().split('T')[0])}`, 15, 50);
+    pdf.text(`Fecha de prueba: ${UI.formatDate(UI.getLocalToday())}`, 15, 50);
     const dataUri = pdf.output('datauristring');
     const base64 = dataUri.includes(',') ? dataUri.split(',')[1] : dataUri;
 

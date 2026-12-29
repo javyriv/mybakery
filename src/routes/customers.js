@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { query, get, run, transaction } = require('../database/db');
+const { getLocalToday, getLocalDayOffset } = require('../utils/dateHelper');
 const {
     getDefaultAssociationCommissionPct: helperDefaultPct,
     buildAssociationMap,
@@ -112,7 +113,7 @@ router.get('/report/status', (req, res) => {
         const assocRows = query('SELECT * FROM associations');
         const assocMap = {};
         for (const a of assocRows) assocMap[String(a.id)] = a;
-        const today = new Date().toISOString().split('T')[0];
+        const today = getLocalToday();
 
         let dateClause = '';
         const dateParams = [];
@@ -133,7 +134,7 @@ router.get('/report/status', (req, res) => {
             dateClause = ' AND o.delivery_date = ?';
             dateParams.push(today);
         } else if (period === 'week') {
-            const weekAgo = new Date(Date.now() - 86400000 * 7).toISOString().split('T')[0];
+            const weekAgo = getLocalDayOffset(-7);
             dateClause = ' AND o.delivery_date >= ?';
             dateParams.push(weekAgo);
         } else if (period === 'month') {

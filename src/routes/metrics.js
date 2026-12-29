@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { query, get } = require('../database/db');
+const { getLocalToday, getLocalDayOffset, getLocalMonthRange } = require('../utils/dateHelper');
 
 // Obtener métricas financieras y operativas con filtro de período o fechas personalizadas
 router.get('/', (req, res) => {
@@ -9,29 +10,31 @@ router.get('/', (req, res) => {
 
         let dateFilterOrders = "WHERE o.status != 'CANCELADO'";
         let dateFilterPayments = "WHERE 1=1";
-        const today = new Date().toISOString().split('T')[0];
+        const today = getLocalToday();
+        const weekAgo = getLocalDayOffset(-7);
+        const curMonth = getLocalMonthRange(0);
 
         if (date) {
             dateFilterOrders += ` AND o.delivery_date = '${date}'`;
-            dateFilterPayments += ` AND date(p.payment_date) = '${date}'`;
+            dateFilterPayments += ` AND date(p.payment_date, 'localtime') = '${date}'`;
         } else if (start_date && end_date) {
             dateFilterOrders += ` AND o.delivery_date BETWEEN '${start_date}' AND '${end_date}'`;
-            dateFilterPayments += ` AND date(p.payment_date) BETWEEN '${start_date}' AND '${end_date}'`;
+            dateFilterPayments += ` AND date(p.payment_date, 'localtime') BETWEEN '${start_date}' AND '${end_date}'`;
         } else if (start_date) {
             dateFilterOrders += ` AND o.delivery_date >= '${start_date}'`;
-            dateFilterPayments += ` AND date(p.payment_date) >= '${start_date}'`;
+            dateFilterPayments += ` AND date(p.payment_date, 'localtime') >= '${start_date}'`;
         } else if (end_date) {
             dateFilterOrders += ` AND o.delivery_date <= '${end_date}'`;
-            dateFilterPayments += ` AND date(p.payment_date) <= '${end_date}'`;
+            dateFilterPayments += ` AND date(p.payment_date, 'localtime') <= '${end_date}'`;
         } else if (period === 'today') {
             dateFilterOrders += ` AND o.delivery_date = '${today}'`;
-            dateFilterPayments += ` AND date(p.payment_date) = '${today}'`;
+            dateFilterPayments += ` AND date(p.payment_date, 'localtime') = '${today}'`;
         } else if (period === 'week') {
-            dateFilterOrders += ` AND o.delivery_date >= date('now', '-7 days')`;
-            dateFilterPayments += ` AND date(p.payment_date) >= date('now', '-7 days')`;
+            dateFilterOrders += ` AND o.delivery_date >= '${weekAgo}'`;
+            dateFilterPayments += ` AND date(p.payment_date, 'localtime') >= '${weekAgo}'`;
         } else if (period === 'month') {
-            dateFilterOrders += ` AND o.delivery_date >= date('now', 'start of month')`;
-            dateFilterPayments += ` AND date(p.payment_date) >= date('now', 'start of month')`;
+            dateFilterOrders += ` AND o.delivery_date >= '${curMonth.start}'`;
+            dateFilterPayments += ` AND date(p.payment_date, 'localtime') >= '${curMonth.start}'`;
         }
 
         // Totales de pedidos (Ventas pactadas y costos de insumos)
@@ -117,11 +120,11 @@ router.get('/', (req, res) => {
         } else {
             dailyChart = query(`
                 WITH RECURSIVE dates(date) AS (
-                    SELECT date('now', '-6 days')
+                    SELECT '${getLocalDayOffset(-6)}'
                     UNION ALL
                     SELECT date(date, '+1 day')
                     FROM dates
-                    WHERE date < date('now')
+                    WHERE date < '${today}'
                 )
                 SELECT 
                     d.date,

@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { query, get, run, transaction } = require('../database/db');
+const { getLocalToday, getLocalDayOffset } = require('../utils/dateHelper');
 const {
     getDefaultAssociationCommissionPct,
     buildAssociationMap,
@@ -153,20 +154,20 @@ router.get('/', (req, res) => {
             sql += ` AND o.delivery_date <= ?`;
             params.push(end_date);
         } else if (period === 'today') {
-            const today = new Date().toISOString().split('T')[0];
+            const today = getLocalToday();
             sql += ` AND o.delivery_date = ?`;
             params.push(today);
         } else if (period === 'tomorrow') {
-            const tomorrow = new Date(Date.now() + 86400000).toISOString().split('T')[0];
+            const tomorrow = getLocalDayOffset(1);
             sql += ` AND o.delivery_date = ?`;
             params.push(tomorrow);
         } else if (period === 'week') {
-            const today = new Date().toISOString().split('T')[0];
-            const nextWeek = new Date(Date.now() + 86400000 * 7).toISOString().split('T')[0];
+            const today = getLocalToday();
+            const nextWeek = getLocalDayOffset(7);
             sql += ` AND o.delivery_date BETWEEN ? AND ?`;
             params.push(today, nextWeek);
         } else if (period === 'history' || period === 'past') {
-            const today = new Date().toISOString().split('T')[0];
+            const today = getLocalToday();
             sql += ` AND o.delivery_date < ?`;
             params.push(today);
         }

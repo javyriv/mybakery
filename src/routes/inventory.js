@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { query, get, run, transaction } = require('../database/db');
+const { getLocalToday, getLocalDayOffset, getLocalMonthRange } = require('../utils/dateHelper');
 
 // Listar todos los insumos con cálculo de alerta de stock bajo
 router.get('/', (req, res) => {
@@ -129,7 +130,9 @@ router.get('/consumption', (req, res) => {
     try {
         const { period, start_date, end_date, date } = req.query;
         let dateFilter = "";
-        const today = new Date().toISOString().split('T')[0];
+        const today = getLocalToday();
+        const weekAgo = getLocalDayOffset(-7);
+        const curMonth = getLocalMonthRange(0);
 
         if (date) {
             dateFilter = ` AND o.delivery_date = '${date}'`;
@@ -142,9 +145,9 @@ router.get('/consumption', (req, res) => {
         } else if (period === 'today') {
             dateFilter = ` AND o.delivery_date = '${today}'`;
         } else if (period === 'week') {
-            dateFilter = ` AND o.delivery_date >= date('now', '-7 days')`;
+            dateFilter = ` AND o.delivery_date >= '${weekAgo}'`;
         } else if (period === 'month') {
-            dateFilter = ` AND o.delivery_date >= date('now', 'start of month')`;
+            dateFilter = ` AND o.delivery_date >= '${curMonth.start}'`;
         } // 'all' o vacio no aplica filtro de fecha
 
         const ingredientsUsed = query(`
@@ -180,7 +183,9 @@ router.get('/recipes-consumption', (req, res) => {
     try {
         const { period, start_date, end_date, date } = req.query;
         let dateFilter = "";
-        const today = new Date().toISOString().split('T')[0];
+        const today = getLocalToday();
+        const weekAgo = getLocalDayOffset(-7);
+        const curMonth = getLocalMonthRange(0);
 
         if (date) {
             dateFilter = ` AND o.delivery_date = '${date}'`;
@@ -193,9 +198,9 @@ router.get('/recipes-consumption', (req, res) => {
         } else if (period === 'today') {
             dateFilter = ` AND o.delivery_date = '${today}'`;
         } else if (period === 'week') {
-            dateFilter = ` AND o.delivery_date >= date('now', '-7 days')`;
+            dateFilter = ` AND o.delivery_date >= '${weekAgo}'`;
         } else if (period === 'month') {
-            dateFilter = ` AND o.delivery_date >= date('now', 'start of month')`;
+            dateFilter = ` AND o.delivery_date >= '${curMonth.start}'`;
         }
 
         const productsSold = query(`
