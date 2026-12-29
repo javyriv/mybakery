@@ -96,10 +96,28 @@ const DB = {
     await _fireDb.ref(`${ROOT}/${path}`).set(data);
   },
 
-  // Helpers de fecha
-  now()        { return new Date().toISOString(); },
-  today()      { return new Date().toISOString().split('T')[0]; },
-  dayOffset(n) { return new Date(Date.now() + 86400000 * n).toISOString().split('T')[0]; }
+  // Helpers de fecha en hora LOCAL del dispositivo (evita desfase UTC-6 después de las 6:00 PM)
+  _fmtLocalDate(d) {
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  },
+  now() {
+    const d = new Date();
+    const hh = String(d.getHours()).padStart(2, '0');
+    const mm = String(d.getMinutes()).padStart(2, '0');
+    const ss = String(d.getSeconds()).padStart(2, '0');
+    return `${this._fmtLocalDate(d)} ${hh}:${mm}:${ss}`;
+  },
+  today() {
+    return this._fmtLocalDate(new Date());
+  },
+  dayOffset(n) {
+    const d = new Date();
+    d.setDate(d.getDate() + n);
+    return this._fmtLocalDate(d);
+  }
 };
 
 // ─── Helpers de cálculo (síncronos, sin I/O) ─────────────────────────

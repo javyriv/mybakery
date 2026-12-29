@@ -80,14 +80,43 @@ const UI = {
     return `${this.currencySymbol}${num.toLocaleString('es-CR', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
   },
 
+  toLocalDateStr(dateObj = new Date()) {
+    const d = dateObj instanceof Date ? dateObj : new Date(dateObj);
+    if (isNaN(d)) return '';
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  },
+
+  getLocalToday(offsetDays = 0) {
+    const d = new Date();
+    if (offsetDays) d.setDate(d.getDate() + offsetDays);
+    return this.toLocalDateStr(d);
+  },
+
   formatDate(dateStr) {
     if (!dateStr) return '';
-    const parts = dateStr.split('-');
-    if (parts.length === 3) {
-      return `${parts[2]}/${parts[1]}/${parts[0]}`;
+    const str = String(dateStr).trim();
+    // Fecha calendario pura YYYY-MM-DD (sin hora ni zona horaria)
+    if (/^\d{4}-\d{2}-\d{2}$/.test(str)) {
+      const [y, m, d] = str.split('-');
+      return `${d}/${m}/${y}`;
     }
-    const d = new Date(dateStr);
-    return isNaN(d) ? dateStr : d.toLocaleDateString('es-CR');
+    // Fecha con hora local "YYYY-MM-DD HH:MM:SS"
+    if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(str)) {
+      const [y, m, d] = str.slice(0, 10).split('-');
+      return `${d}/${m}/${y}`;
+    }
+    // Timestamp ISO con zona horaria (ej. UTC "...Z") -> convertir a fecha local del navegador
+    const d = new Date(str);
+    if (!isNaN(d)) {
+      const dd = String(d.getDate()).padStart(2, '0');
+      const mm = String(d.getMonth() + 1).padStart(2, '0');
+      const yyyy = d.getFullYear();
+      return `${dd}/${mm}/${yyyy}`;
+    }
+    return str;
   },
 
   showToast(message, type = 'info', duration = 3500) {
