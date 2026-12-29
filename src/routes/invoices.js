@@ -154,8 +154,27 @@ router.get('/pending-orders', (req, res) => {
             };
         });
 
+        let excludedAssociationOrdersCount = 0;
+        const excludedAssocSummaryMap = {};
+
         if (targetAssoc) {
             orders = orders.filter(o => orderMatchesAssociation(o, targetAssoc));
+        } else {
+            // Para facturación directa al CLIENTE: deshabilitar/excluir todos los pedidos marcados como ASOCIACION
+            const assocOrdersForClient = orders.filter(o => o.sale_type === 'ASOCIACION');
+            excludedAssociationOrdersCount = assocOrdersForClient.length;
+            for (const ao of assocOrdersForClient) {
+                const key = String(ao.association_id || ao.association_name || 'ASOCIACION');
+                if (!excludedAssocSummaryMap[key]) {
+                    excludedAssocSummaryMap[key] = {
+                        id: ao.association_id || null,
+                        name: ao.association_name || 'Asociación',
+                        count: 0
+                    };
+                }
+                excludedAssocSummaryMap[key].count++;
+            }
+            orders = orders.filter(o => o.sale_type !== 'ASOCIACION');
         }
 
         if (orders.length > 0) {
@@ -188,7 +207,12 @@ router.get('/pending-orders', (req, res) => {
             orders = orders.filter(o => !o.already_invoiced);
         }
 
-        res.json({ recipient, orders });
+        res.json({
+            recipient,
+            orders,
+            excluded_association_orders_count: excludedAssociationOrdersCount,
+            excluded_associations: Object.values(excludedAssocSummaryMap)
+        });
     } catch (err) {
         console.error('Error consultando pedidos para facturar:', err);
         res.status(500).json({ error: 'Error al consultar pedidos para facturación' });
@@ -327,6 +351,36 @@ router.post('/', (req, res) => {
         }
 
         const rType = recipient_type === 'ASOCIACION' ? 'ASOCIACION' : 'CLIENTE';
+
+        // Candado de negocio: no permitir facturación directa al cliente para pedidos que son por Asociación
+        const safeOrderIds = Array.isArray(order_ids) ? order_ids : [];
+        if (rType === 'CLIENTE' && safeOrderIds.length > 0) {
+            const placeholders = safeOrderIds.map(() => '?').join(',');
+            const linkedOrders = query(`
+                SELECT o.*, c.client_type as customer_client_type, c.association_id as customer_association_id,
+                       c.association_name as customer_association_name, c.association_commission_pct as customer_association_commission_pct
+                FROM orders o
+                JOIN customers c ON o.customer_id = c.id
+                WHERE o.id IN (${placeholders})
+            `, safeOrderIds);
+            const assocMap = buildAssociationMap(query('SELECT * FROM associations'));
+            const defaultPct = getDefaultAssociationCommissionPct(get);
+            const forbidden = linkedOrders.filter(o => {
+                const meta = resolveOrderSaleMeta(o, {
+                    client_type: o.customer_client_type,
+                    association_id: o.customer_association_id,
+                    association_name: o.customer_association_name,
+                    association_commission_pct: o.customer_association_commission_pct
+                }, assocMap, defaultPct);
+                return meta.sale_type === 'ASOCIACION';
+            });
+            if (forbidden.length > 0) {
+                const nums = forbidden.map(o => `#${o.order_number}`).join(', ');
+                return res.status(400).json({
+                    error: `No se permite facturar directamente al cliente pedidos de asociación (${nums}). Debe emitir la factura general a la asociación correspondiente.`
+                });
+            }
+        }
         const subtotal = Math.round(items.reduce((s, it) => s + (parseFloat(it.subtotal) || 0), 0) * 100) / 100;
         const discount = Math.max(0, Math.round((parseFloat(discount_amount) || 0) * 100) / 100);
         const commPct = rType === 'ASOCIACION' ? Math.max(0, parseFloat(commission_pct) || 0) : 0;
